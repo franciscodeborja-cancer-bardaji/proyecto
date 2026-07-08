@@ -157,6 +157,7 @@ def _build_companies(devices: list[Device], alerts: list[Alert], now: datetime) 
                 pending_reboots=pending_reboots,
                 last_alert_text=latest_alert.title if latest_alert else None,
                 last_alert_minutes_ago=_minutes_ago(latest_alert.created_at, now) if latest_alert else None,
+                last_alert_age_text=_age_text(_minutes_ago(latest_alert.created_at, now)) if latest_alert else None,
                 priority_score=score,
             )
         )
@@ -174,3 +175,18 @@ def _minutes_ago(value: str, now: datetime) -> int:
         return 0
     return max(0, int((now - created_at).total_seconds() / 60))
 
+
+def _age_text(minutes: int) -> str:
+    if minutes <= 100:
+        return f"Hace {minutes} min"
+
+    days, remainder = divmod(minutes, 24 * 60)
+    hours, mins = divmod(remainder, 60)
+    parts: list[str] = []
+    if days:
+        parts.append(f"{days} d")
+    if hours:
+        parts.append(f"{hours} h")
+    if mins or not parts:
+        parts.append(f"{mins} min")
+    return "Hace " + " ".join(parts)

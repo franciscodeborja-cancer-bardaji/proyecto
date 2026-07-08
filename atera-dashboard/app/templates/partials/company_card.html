@@ -20,8 +20,7 @@
     <span>Última alerta</span>
     <p>{{ company.last_alert_text or "Sin alertas recientes" }}</p>
     {% if company.last_alert_minutes_ago is not none %}
-      <small>Hace {{ company.last_alert_minutes_ago }} min</small>
+      <small>{{ company.last_alert_age_text or ("Hace " ~ company.last_alert_minutes_ago ~ " min") }}</small>
     {% endif %}
   </div>
 </a>
-

@@ -67,7 +67,7 @@ def _build_action_items(alerts, devices, grouped_alerts):
                     "kind": "Alerta crítica",
                     "target": alert.device_name,
                     "detail": alert.title,
-                    "severity": "critical",
+                    "severity": "low",
                 }
             )
 
@@ -96,12 +96,12 @@ def _build_action_items(alerts, devices, grouped_alerts):
                     "kind": "Equipo offline",
                     "target": device.name,
                     "detail": device.last_seen or "Sin última conexión disponible",
-                    "severity": "critical",
+                    "severity": "low",
                 }
             )
 
     for group in grouped_alerts:
-        if group.count >= 3 and group.status == "open":
+        if group.count >= 3 and group.status == "open" and group.alert_type != "Disponibilidad":
             items.append(
                 {
                     "kind": "Alerta repetida",

@@ -8,7 +8,7 @@
         "type": "tabs",
         "children": [
           {
-            "id": "0dc7fb7113a17337",
+            "id": "10b13a40d2e7a90b",
             "type": "leaf",
             "state": {
               "type": "markdown",
@@ -183,8 +183,10 @@
       "bases:Crear nueva base": false
     }
   },
-  "active": "0dc7fb7113a17337",
+  "active": "10b13a40d2e7a90b",
   "lastOpenFiles": [
-    "README.md"
+    "app/services/__pycache__/data_provider.cpython-314.pyc.2177516094928",
+    "README.md",
+    "Sin título.canvas"
   ]
 }

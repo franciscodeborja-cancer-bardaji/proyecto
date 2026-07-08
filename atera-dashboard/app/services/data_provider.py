@@ -1,8 +1,8 @@
-from datetime import UTC, datetime
+﻿from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings
-from app.schemas import Alert, Company, DashboardData, Device, Severity
+from app.schemas import Alert, AlertStatus, Company, DashboardData, Device, Severity
 from app.services.atera_client import AteraAPIError, AteraClient
 from app.services.mock_data import get_mock_dashboard_data
 from app.services.scoring import (
@@ -74,7 +74,14 @@ def _map_atera_data(
     device_by_id = {device.id: device for device in devices}
     device_by_name = {device.name: device for device in devices}
     alerts = [
-        _map_alert(alert, customer_names, device_by_id, device_by_name, index)
+        _map_alert(
+            alert,
+            customer_names,
+            device_by_id,
+            device_by_name,
+            index,
+            default_status="open",
+        )
         for index, alert in enumerate(raw_alerts, start=1)
     ]
     if monitored_customer_ids:
@@ -134,6 +141,7 @@ def _map_atera_data(
                 pending_reboots=pending_reboots,
                 last_alert_text=latest_alert.title if latest_alert else None,
                 last_alert_minutes_ago=_minutes_ago(latest_alert.created_at, now) if latest_alert else None,
+                last_alert_age_text=_age_text(_minutes_ago(latest_alert.created_at, now)) if latest_alert else None,
                 priority_score=score,
             )
         )
@@ -155,7 +163,7 @@ def _map_device(
     os_name = _as_str(_pick(agent, "OS", "OperatingSystem", "os", "operatingSystem")) or None
     device_type = _detect_device_type(name, os_name, _as_str(_pick(agent, "MachineType", "DeviceType", "type")))
     return Device(
-        id=_as_str(_pick(agent, "AgentID", "agentId", "id", "Id")) or name,
+        id=_as_str(_pick(agent, "AgentID", "AgentId", "agentId", "id", "Id")) or name,
         company_id=company_id,
         name=name,
         device_type=device_type,
@@ -174,8 +182,9 @@ def _map_alert(
     device_by_id: dict[str, Device],
     device_by_name: dict[str, Device],
     index: int,
+    default_status: str = "unknown",
 ) -> Alert:
-    device_id = _as_str(_pick(alert, "AgentID", "agentId", "DeviceGuid", "deviceId", "device_id")) or None
+    device_id = _as_str(_pick(alert, "AgentID", "AgentId", "agentId", "DeviceGuid", "deviceId", "device_id")) or None
     device_name = _as_str(_pick(alert, "DeviceName", "deviceName", "MachineName", "ComputerName", "name"))
     device = device_by_id.get(device_id or "") or device_by_name.get(device_name)
     company_id = (
@@ -190,17 +199,25 @@ def _map_alert(
     )
     if not device_name and device:
         device_name = device.name
+    raw_status = _as_str(_pick(alert, "Status", "status", "AlertStatus", "alertStatus", "State", "state"))
+    title = _as_str(_pick(alert, "Title", "title", "Message", "message", "Description", "description"))
+    raw_category = _as_str(_pick(alert, "AlertCategory", "alertCategory", "AlertCategoryID", "Type", "type", "Category"))
+    alert_type = _classify_alert_type(title=title, category=raw_category)
     return Alert(
         id=_as_str(_pick(alert, "AlertID", "alertId", "id", "Id")) or f"atera-alert-{index}",
         company_id=company_id,
         company_name=company_name,
         device_id=device_id,
         device_name=device_name or "Equipo desconocido",
-        alert_type=_as_str(_pick(alert, "AlertCategory", "alertCategory", "Type", "type", "Category")) or "Sin clasificar",
-        title=_as_str(_pick(alert, "Title", "title", "Message", "message", "Description", "description")) or "Alerta sin título",
-        severity=_normalize_severity(_as_str(_pick(alert, "Severity", "severity", "Priority", "priority"))),
-        status=_normalize_status(_as_str(_pick(alert, "Status", "status", "State", "state"))),
-        created_at=_as_str(_pick(alert, "CreatedAt", "createdAt", "CreateDate", "created", "Date")) or datetime.now(UTC).isoformat(),
+        alert_type=alert_type,
+        title=title or "Alerta sin título",
+        severity=_normalize_severity(
+            _as_str(_pick(alert, "Severity", "severity", "Priority", "priority")),
+            title=title,
+            category=raw_category,
+        ),
+        status=_normalize_status(raw_status) if raw_status else _status_from_archived(alert, default_status),
+        created_at=_as_str(_pick(alert, "CreatedAt", "createdAt", "Created", "CreateDate", "created", "Date")) or datetime.now(UTC).isoformat(),
         raw=alert,
     )
 
@@ -228,12 +245,38 @@ def _as_int(value: Any) -> int:
 def _as_bool(value: Any) -> bool:
     if isinstance(value, bool):
         return value
-    return str(value).strip().lower() in {"true", "1", "yes", "si", "sí", "required"}
+    return str(value).strip().lower() in {"true", "1", "yes", "si", "sÃ­", "required"}
 
 
-def _normalize_severity(value: str) -> Severity:
+def _classify_alert_type(title: str, category: str) -> str:
+    text = f"{title} {category}".lower()
+    if any(term in text for term in ("inicio de sesión", "inicio de sesion", "login", "logon", "failed", "authentication", "autenticación", "autenticacion")):
+        return "Seguridad - intentos de acceso"
+    if any(term in text for term in ("defender", "antivirus", "malware", "threat", "amenaza")):
+        return "Seguridad - endpoint"
+    if any(term in text for term in ("disco", "disk", "storage", "volumen", "volume")):
+        return "Almacenamiento"
+    if any(term in text for term in ("machine status unknown", "availability", "offline", "online status", "no ha establecido comunicación", "communication")):
+        return "Disponibilidad"
+    if any(term in text for term in ("cpu", "memoria", "memory", "performance", "rendimiento", "carga")):
+        return "Rendimiento"
+    if any(term in text for term in ("patch", "parche", "actualización", "actualizacion", "update")):
+        return "Parches"
+    if any(term in text for term in ("reboot", "reinicio")):
+        return "Reinicio pendiente"
+    if any(term in text for term in ("snmp", "tcp", "http", "network", "red")):
+        return "Red y monitorización"
+    return category or "Sin clasificar"
+
+
+def _normalize_severity(value: str, title: str = "", category: str = "") -> Severity:
+    title_normalized = title.strip().lower()
+    category_normalized = category.strip().lower()
+    if title_normalized == "machine status unknown" or category_normalized == "availability":
+        return "low"
+
     normalized = value.strip().lower()
-    if normalized in {"critical", "critico", "crítico", "fatal"}:
+    if normalized in {"critical", "critico", "crÃ­tico", "fatal"}:
         return "critical"
     if normalized in {"high", "alta", "major"}:
         return "high"
@@ -244,12 +287,21 @@ def _normalize_severity(value: str) -> Severity:
     return "unknown"
 
 
-def _normalize_status(value: str) -> str:
+def _normalize_status(value: str) -> AlertStatus:
     normalized = value.strip().lower()
     if normalized in {"open", "opened", "active", "new", "abierta"}:
         return "open"
     if normalized in {"closed", "resolved", "done", "cerrada", "resuelta"}:
         return "resolved"
+    return "unknown"
+
+
+def _status_from_archived(alert: dict[str, Any], default_status: str) -> AlertStatus:
+    archived = _pick(alert, "Archived", "archived", "IsArchived", "isArchived")
+    if archived is not None:
+        return "resolved" if _as_bool(archived) else "open"
+    if default_status in {"open", "resolved", "unknown"}:
+        return default_status
     return "unknown"
 
 
@@ -288,3 +340,20 @@ def _minutes_ago(value: str, now: datetime) -> int:
     if created.tzinfo is None:
         created = created.replace(tzinfo=UTC)
     return max(0, int((now - created).total_seconds() / 60))
+
+
+def _age_text(minutes: int) -> str:
+    if minutes <= 100:
+        return f"Hace {minutes} min"
+
+    days, remainder = divmod(minutes, 24 * 60)
+    hours, mins = divmod(remainder, 60)
+    parts: list[str] = []
+    if days:
+        parts.append(f"{days} d")
+    if hours:
+        parts.append(f"{hours} h")
+    if mins or not parts:
+        parts.append(f"{mins} min")
+    return "Hace " + " ".join(parts)
+

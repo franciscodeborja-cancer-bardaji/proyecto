@@ -23,6 +23,7 @@ class Company(BaseModel):
     pending_reboots: int = 0
     last_alert_text: str | None = None
     last_alert_minutes_ago: int | None = None
+    last_alert_age_text: str | None = None
     priority_score: int = 0
 
 
@@ -77,4 +78,3 @@ class DashboardData(BaseModel):
     alerts: list[Alert]
     source: Literal["mock", "atera", "atera_fallback"] = "mock"
     warning: str | None = None
-
