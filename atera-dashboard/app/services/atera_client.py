@@ -54,6 +54,15 @@ class AteraClient:
             f"/alerts?alertStatus={alert_status}&itemsInPage={items_in_page}"
         )
 
+    async def get_available_patches(self, device_guid: str) -> list[dict[str, Any]]:
+        payload = await self._get_payload(f"/agents/{device_guid}/available-patches")
+        if not isinstance(payload, dict):
+            return []
+        updates = payload.get("availableUpdates")
+        if not isinstance(updates, list):
+            return []
+        return [item for item in updates if isinstance(item, dict)]
+
     async def _get_collection(self, endpoint: str) -> list[dict[str, Any]]:
         url = f"{self.base_url}{endpoint}"
         all_items: list[dict[str, Any]] = []
@@ -93,6 +102,34 @@ class AteraClient:
         except ValueError as exc:
             logger.error("Atera invalid JSON on %s: %s", endpoint, exc)
             raise AteraAPIError(f"Atera devolvió JSON no válido en {endpoint}") from exc
+
+    async def _get_payload(self, endpoint: str) -> Any:
+        url = f"{self.base_url}{endpoint}"
+        logger.info("Calling Atera endpoint: %s", endpoint)
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.get(url, headers=self._headers())
+                logger.info(
+                    "Atera endpoint %s returned status %s",
+                    endpoint,
+                    response.status_code,
+                )
+                response.raise_for_status()
+                return response.json()
+        except httpx.HTTPStatusError as exc:
+            logger.error(
+                "Atera HTTP error on %s: status=%s body=%s",
+                endpoint,
+                exc.response.status_code,
+                exc.response.text[:300],
+            )
+            raise AteraAPIError(f"Atera devolvio HTTP {exc.response.status_code} en {endpoint}") from exc
+        except httpx.HTTPError as exc:
+            logger.error("Atera network error on %s: %s", endpoint, exc)
+            raise AteraAPIError(f"No se pudo conectar con Atera en {endpoint}: {exc}") from exc
+        except ValueError as exc:
+            logger.error("Atera invalid JSON on %s: %s", endpoint, exc)
+            raise AteraAPIError(f"Atera devolvio JSON no valido en {endpoint}") from exc
 
     def _headers(self) -> dict[str, str]:
         if self.auth_scheme in {"x-api-key", "x_api_key", "legacy"}:

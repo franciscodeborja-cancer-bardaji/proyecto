@@ -64,7 +64,7 @@
                 <td>{{ alert.device_name }}</td>
                 <td>{{ alert.alert_type }}</td>
                 <td>{{ alert.title }}</td>
-                <td><span class="severity severity-{{ alert.severity }}">{{ alert.severity }}</span></td>
+                <td><span class="severity severity-{{ alert.severity }}">{{ alert.severity|severity_label }}</span></td>
                 <td>{{ alert.status }}</td>
               </tr>
             {% else %}
@@ -79,7 +79,6 @@
         <table class="table align-middle mb-0">
           <thead>
             <tr>
-              <th>Tipo</th>
               <th>Objetivo</th>
               <th>Detalle</th>
               <th>Severidad</th>
@@ -88,13 +87,12 @@
           <tbody>
             {% for item in action_items %}
               <tr>
-                <td>{{ item.kind }}</td>
                 <td>{{ item.target }}</td>
                 <td>{{ item.detail }}</td>
-                <td><span class="severity severity-{{ item.severity }}">{{ item.severity }}</span></td>
+                <td><span class="severity severity-{{ item.severity }}">{{ item.severity|severity_label }}</span></td>
               </tr>
             {% else %}
-              <tr><td colspan="4" class="empty-state">No hay pendientes de acción relevantes.</td></tr>
+              <tr><td colspan="3" class="empty-state">No hay pendientes de acción relevantes.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -113,4 +111,3 @@
     </div>
   </section>
 {% endblock %}
-

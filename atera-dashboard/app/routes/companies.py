@@ -22,8 +22,8 @@ async def companies_index(request: Request) -> HTMLResponse:
             "warning": data.warning,
             "total_open_alerts": sum(company.open_alerts for company in data.companies),
             "total_critical_alerts": sum(company.critical_alerts for company in data.companies),
-            "total_pending_patches": sum(company.pending_patches for company in data.companies),
-            "total_pending_reboots": sum(company.pending_reboots for company in data.companies),
+            "total_warning_alerts": sum(company.high_alerts + company.medium_alerts for company in data.companies),
+            "total_info_alerts": sum(company.low_alerts for company in data.companies),
         },
     )
 
@@ -60,14 +60,19 @@ async def company_detail(request: Request, company_id: str) -> HTMLResponse:
 
 def _build_action_items(alerts, devices, grouped_alerts):
     items = []
-    for alert in alerts:
-        if alert.status == "open" and alert.severity == "critical":
+
+    for group in grouped_alerts:
+        if group.status != "open":
+            continue
+        if group.alert_type == "Disponibilidad":
+            continue
+        if group.severity_max in {"critical", "high"} or group.count >= 2:
+            plural = "s" if group.count != 1 else ""
             items.append(
                 {
-                    "kind": "Alerta crítica",
-                    "target": alert.device_name,
-                    "detail": alert.title,
-                    "severity": "low",
+                    "target": group.device_name,
+                    "detail": f"{group.alert_type}: {group.count} ocurrencia{plural}",
+                    "severity": group.severity_max,
                 }
             )
 
@@ -75,7 +80,6 @@ def _build_action_items(alerts, devices, grouped_alerts):
         if device.pending_patches >= 5:
             items.append(
                 {
-                    "kind": "Parches urgentes",
                     "target": device.name,
                     "detail": f"{device.pending_patches} parches pendientes",
                     "severity": "high",
@@ -84,7 +88,6 @@ def _build_action_items(alerts, devices, grouped_alerts):
         if device.pending_reboot:
             items.append(
                 {
-                    "kind": "Reinicio pendiente",
                     "target": device.name,
                     "detail": "Requiere reinicio para completar cambios",
                     "severity": "medium",
@@ -93,21 +96,9 @@ def _build_action_items(alerts, devices, grouped_alerts):
         if device.status.lower() == "offline":
             items.append(
                 {
-                    "kind": "Equipo offline",
                     "target": device.name,
-                    "detail": device.last_seen or "Sin última conexión disponible",
+                    "detail": device.last_seen or "Sin ultima conexion disponible",
                     "severity": "low",
-                }
-            )
-
-    for group in grouped_alerts:
-        if group.count >= 3 and group.status == "open" and group.alert_type != "Disponibilidad":
-            items.append(
-                {
-                    "kind": "Alerta repetida",
-                    "target": group.device_name,
-                    "detail": f"{group.count} ocurrencias de {group.alert_type}",
-                    "severity": group.severity_max,
                 }
             )
 

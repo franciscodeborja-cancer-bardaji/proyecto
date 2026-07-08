@@ -21,7 +21,7 @@ async def dashboard(request: Request) -> HTMLResponse:
             "warning": data.warning,
             "total_open_alerts": sum(company.open_alerts for company in data.companies),
             "total_critical_alerts": sum(company.critical_alerts for company in data.companies),
-            "total_pending_patches": sum(company.pending_patches for company in data.companies),
-            "total_pending_reboots": sum(company.pending_reboots for company in data.companies),
+            "total_warning_alerts": sum(company.high_alerts + company.medium_alerts for company in data.companies),
+            "total_info_alerts": sum(company.low_alerts for company in data.companies),
         },
     )

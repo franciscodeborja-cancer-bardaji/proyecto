@@ -5,7 +5,7 @@
         <th>Tipo de alerta</th>
         <th>Nº alertas</th>
         <th>Equipos afectados</th>
-        <th>Criticidad máxima</th>
+        <th>Nivel</th>
         <th>Primera vez</th>
         <th>Última vez</th>
       </tr>
@@ -16,7 +16,7 @@
           <td>{{ group.alert_type }}</td>
           <td>{{ group.count }}</td>
           <td>{{ group.device_name }}</td>
-          <td><span class="severity severity-{{ group.severity_max }}">{{ group.severity_max }}</span></td>
+          <td><span class="severity severity-{{ group.severity_max }}">{{ group.severity_max|severity_label }}</span></td>
           <td class="text-nowrap">{{ group.first_seen }}</td>
           <td class="text-nowrap">{{ group.last_seen }}</td>
         </tr>
@@ -26,4 +26,3 @@
     </tbody>
   </table>
 </div>
-

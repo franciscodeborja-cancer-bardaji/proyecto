@@ -1,4 +1,6 @@
-﻿from datetime import UTC, datetime
+import asyncio
+import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings
@@ -10,6 +12,9 @@ from app.services.scoring import (
     has_affected_servers,
     status_from_score,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 async def get_dashboard_data(settings: Settings) -> DashboardData:

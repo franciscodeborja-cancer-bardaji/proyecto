@@ -6,9 +6,8 @@
         <th>Tipo</th>
         <th>Alertas abiertas</th>
         <th>Críticas</th>
-        <th>Altas</th>
-        <th>Medias</th>
-        <th>Bajas</th>
+        <th>Avisos</th>
+        <th>Informativas</th>
         <th>Parches pendientes</th>
         <th>Reinicio pendiente</th>
         <th>Última alerta</th>
@@ -25,8 +24,7 @@
           <td>{{ device.device_type }}</td>
           <td>{{ device.open_alerts }}</td>
           <td>{{ device.critical_alerts }}</td>
-          <td>{{ device.high_alerts }}</td>
-          <td>{{ device.medium_alerts }}</td>
+          <td>{{ device.high_alerts + device.medium_alerts }}</td>
           <td>{{ device.low_alerts }}</td>
           <td>{{ device.pending_patches }}</td>
           <td>{{ "Sí" if device.pending_reboot else "No" }}</td>
@@ -34,9 +32,8 @@
           <td><span class="device-status status-{{ device.status|lower }}">{{ device.status }}</span></td>
         </tr>
       {% else %}
-        <tr><td colspan="11" class="empty-state">No hay equipos disponibles.</td></tr>
+        <tr><td colspan="9" class="empty-state">No hay equipos disponibles.</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
-
