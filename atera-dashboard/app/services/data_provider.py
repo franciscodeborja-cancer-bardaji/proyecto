@@ -26,13 +26,14 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
         api_key=settings.atera_api_key,
         base_url=settings.atera_base_url,
         timeout_seconds=settings.request_timeout_seconds,
+        auth_scheme=settings.atera_auth_scheme,
     )
 
     try:
         customers = await client.get_customers()
         agents = await client.get_agents()
         alerts = await client.get_alerts()
-        return _map_atera_data(customers, agents, alerts)
+        return _map_atera_data(customers, agents, alerts, settings.monitored_customer_ids)
     except AteraAPIError as exc:
         data = get_mock_dashboard_data()
         data.source = "atera_fallback"
@@ -44,8 +45,10 @@ def _map_atera_data(
     customers: list[dict[str, Any]],
     agents: list[dict[str, Any]],
     raw_alerts: list[dict[str, Any]],
+    monitored_customer_ids: set[str] | None = None,
 ) -> DashboardData:
     now = datetime.now(UTC)
+    monitored_customer_ids = monitored_customer_ids or set()
     customer_names = {
         _as_str(_pick(customer, "CustomerID", "customerId", "id", "Id")): _as_str(
             _pick(customer, "CustomerName", "customerName", "name", "Name")
@@ -53,14 +56,24 @@ def _map_atera_data(
         for customer in customers
     }
     customer_names = {key: value for key, value in customer_names.items() if key and value}
+    if monitored_customer_ids:
+        customer_names = {
+            customer_id: name
+            for customer_id, name in customer_names.items()
+            if customer_id in monitored_customer_ids
+        }
 
     devices = [_map_device(agent, customer_names) for agent in agents]
+    if monitored_customer_ids:
+        devices = [device for device in devices if device.company_id in monitored_customer_ids]
     device_by_id = {device.id: device for device in devices}
     device_by_name = {device.name: device for device in devices}
     alerts = [
         _map_alert(alert, customer_names, device_by_id, device_by_name, index)
         for index, alert in enumerate(raw_alerts, start=1)
     ]
+    if monitored_customer_ids:
+        alerts = [alert for alert in alerts if alert.company_id in monitored_customer_ids]
 
     all_company_ids = set(customer_names)
     all_company_ids.update(device.company_id for device in devices)
@@ -270,4 +283,3 @@ def _minutes_ago(value: str, now: datetime) -> int:
     if created.tzinfo is None:
         created = created.replace(tzinfo=UTC)
     return max(0, int((now - created).total_seconds() / 60))
-

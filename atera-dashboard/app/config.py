@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     atera_base_url: str = Field(
         default="https://app.atera.com/api/v3", alias="ATERA_BASE_URL"
     )
+    atera_auth_scheme: str = Field(default="bearer", alias="ATERA_AUTH_SCHEME")
+    atera_customer_ids: str = Field(
+        default="122,182,103,99,177,233,240,41,245",
+        alias="ATERA_CUSTOMER_IDS",
+    )
     use_mock_data: bool = Field(default=True, alias="USE_MOCK_DATA")
     request_timeout_seconds: int = Field(default=20, alias="REQUEST_TIMEOUT_SECONDS")
 
@@ -20,6 +25,14 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @property
+    def monitored_customer_ids(self) -> set[str]:
+        return {
+            customer_id.strip()
+            for customer_id in self.atera_customer_ids.split(",")
+            if customer_id.strip()
+        }
 
 
 @lru_cache

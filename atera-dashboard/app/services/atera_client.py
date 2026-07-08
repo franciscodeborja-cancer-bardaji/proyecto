@@ -1,5 +1,6 @@
 import logging
 from typing import Any
+from urllib.parse import urljoin
 
 import httpx
 
@@ -10,17 +11,31 @@ class AteraAPIError(RuntimeError):
     pass
 
 
+MAX_PAGES = 100
+
+
 class AteraClient:
     """Small defensive client for Atera API v3.
 
-    Atera commonly uses the X-API-KEY header. If the tenant requires a different
-    header, adjust _headers() without touching the rest of the app.
+    New Atera API tokens use Authorization: Bearer. The legacy X-API-KEY mode is
+    kept for older tenants and troubleshooting.
     """
 
-    def __init__(self, api_key: str, base_url: str, timeout_seconds: int = 20) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        timeout_seconds: int = 20,
+        auth_scheme: str = "bearer",
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.auth_scheme = auth_scheme.strip().lower()
+
+    async def get_account(self) -> dict[str, Any]:
+        items = await self._get_collection("/account")
+        return items[0] if items else {}
 
     async def get_customers(self) -> list[dict[str, Any]]:
         return await self._get_collection("/customers")
@@ -33,13 +48,29 @@ class AteraClient:
 
     async def _get_collection(self, endpoint: str) -> list[dict[str, Any]]:
         url = f"{self.base_url}{endpoint}"
+        all_items: list[dict[str, Any]] = []
+        page = 1
         logger.info("Calling Atera endpoint: %s", endpoint)
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.get(url, headers=self._headers())
-            logger.info("Atera endpoint %s returned status %s", endpoint, response.status_code)
-            response.raise_for_status()
-            return _extract_items(response.json())
+                while url:
+                    if page > MAX_PAGES:
+                        raise AteraAPIError(
+                            f"Atera superó el límite de {MAX_PAGES} páginas en {endpoint}"
+                        )
+                    response = await client.get(url, headers=self._headers())
+                    logger.info(
+                        "Atera endpoint %s page %s returned status %s",
+                        endpoint,
+                        page,
+                        response.status_code,
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                    all_items.extend(_extract_items(payload))
+                    url = _next_link(payload, self.base_url)
+                    page += 1
+            return all_items
         except httpx.HTTPStatusError as exc:
             logger.error(
                 "Atera HTTP error on %s: status=%s body=%s",
@@ -56,9 +87,14 @@ class AteraClient:
             raise AteraAPIError(f"Atera devolvió JSON no válido en {endpoint}") from exc
 
     def _headers(self) -> dict[str, str]:
+        if self.auth_scheme in {"x-api-key", "x_api_key", "legacy"}:
+            return {
+                "Accept": "application/json",
+                "X-API-KEY": self.api_key,
+            }
         return {
             "Accept": "application/json",
-            "X-API-KEY": self.api_key,
+            "Authorization": f"Bearer {self.api_key}",
         }
 
 
@@ -70,7 +106,29 @@ def _extract_items(payload: Any) -> list[dict[str, Any]]:
             value = payload.get(key)
             if isinstance(value, list):
                 return [item for item in value if isinstance(item, dict)]
-        if any(key in payload for key in ("id", "customerId", "CustomerID", "AgentID")):
+        if any(
+            key in payload
+            for key in (
+                "id",
+                "Id",
+                "accountId",
+                "AccountID",
+                "customerId",
+                "CustomerID",
+                "AgentID",
+            )
+        ):
             return [payload]
     return []
 
+
+def _next_link(payload: Any, base_url: str) -> str | None:
+    if not isinstance(payload, dict):
+        return None
+
+    next_link = payload.get("nextLink") or payload.get("next") or payload.get("NextLink")
+    if not isinstance(next_link, str) or not next_link:
+        return None
+    if next_link.startswith("http://") or next_link.startswith("https://"):
+        return next_link
+    return urljoin(f"{base_url}/", next_link.lstrip("/"))

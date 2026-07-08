@@ -50,6 +50,8 @@ Para demo con mock data:
 ```env
 ATERA_API_KEY=
 ATERA_BASE_URL=https://app.atera.com/api/v3
+ATERA_AUTH_SCHEME=bearer
+ATERA_CUSTOMER_IDS=122,182,103,99,177,233,240,41,245
 USE_MOCK_DATA=true
 REQUEST_TIMEOUT_SECONDS=20
 ```
@@ -59,11 +61,15 @@ Para intentar API real:
 ```env
 ATERA_API_KEY=pega_aqui_tu_api_key
 ATERA_BASE_URL=https://app.atera.com/api/v3
+ATERA_AUTH_SCHEME=bearer
+ATERA_CUSTOMER_IDS=122,182,103,99,177,233,240,41,245
 USE_MOCK_DATA=false
 REQUEST_TIMEOUT_SECONDS=20
 ```
 
 `.env` está ignorado por Git para evitar subir secretos.
+
+`ATERA_CUSTOMER_IDS` limita el dashboard a los clientes que interesan al equipo, aunque la API devuelva más clientes.
 
 ## Arranque
 
@@ -85,7 +91,34 @@ Con `.env` configurado:
 uv run python scripts/test_atera_api.py
 ```
 
-El script consulta `customers`, `agents` y `alerts`, imprime conteos, campos detectados y una muestra pequeña. No imprime claves ni secretos.
+El script consulta `account`, `customers`, `agents` y `alerts`, imprime conteos, campos detectados y una muestra pequeña. No imprime claves ni secretos.
+
+### Autenticación Atera
+
+El cliente usa por defecto los tokens nuevos del devportal:
+
+```http
+Authorization: Bearer tu_token
+Accept: application/json
+```
+
+Para probar un token antiguo, cambia temporalmente:
+
+```env
+ATERA_AUTH_SCHEME=x-api-key
+```
+
+### Si Atera devuelve HTTP 401
+
+El cliente usa `Authorization: Bearer` contra `https://app.atera.com/api/v3`. Si todos los endpoints (`account`, `customers`, `agents`, `alerts`) devuelven 401, normalmente no es un problema de mapeo del dashboard, sino de autenticación:
+
+- Token inválido o revocado.
+- Token creado sin permisos de lectura para esos endpoints.
+- Token de otro tenant/cuenta.
+- Copia incompleta o antigua de la clave.
+- API no habilitada en el plan o configuración de Atera.
+
+El script de validación muestra diagnóstico no sensible del JWT, incluyendo caducidad y si `apiPermissions` o `accessList` aparecen vacíos.
 
 ## Lógica de prioridad
 
@@ -109,7 +142,7 @@ Estados:
 
 El cliente está en `app/services/atera_client.py`.
 
-Usa `httpx` y la cabecera `X-API-KEY`. Si la cuenta o documentación exige otro nombre de cabecera, se cambia en un único método: `AteraClient._headers()`.
+Usa `httpx` y la cabecera `Authorization: Bearer` por defecto. También conserva compatibilidad con `X-API-KEY` mediante `ATERA_AUTH_SCHEME=x-api-key`.
 
 El mapeo de datos reales es defensivo porque la respuesta exacta puede variar entre endpoints o versiones. Está en `app/services/data_provider.py`.
 
@@ -120,4 +153,3 @@ El mapeo de datos reales es defensivo porque la respuesta exacta puede variar en
 - Añadir base de datos histórica.
 - Generar automáticamente el informe mensual Word.
 - IA opcional para redacción.
-
