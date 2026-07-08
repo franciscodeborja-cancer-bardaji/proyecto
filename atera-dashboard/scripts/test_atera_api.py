@@ -19,6 +19,10 @@ class ScriptSettings(BaseSettings):
     atera_api_key: str | None = Field(default=None, alias="ATERA_API_KEY")
     atera_base_url: str = Field(default="https://app.atera.com/api/v3", alias="ATERA_BASE_URL")
     atera_auth_scheme: str = Field(default="bearer", alias="ATERA_AUTH_SCHEME")
+    atera_customer_ids: str = Field(
+        default="122,182,103,99,177,233,240,41,245",
+        alias="ATERA_CUSTOMER_IDS",
+    )
     request_timeout_seconds: int = Field(default=20, alias="REQUEST_TIMEOUT_SECONDS")
 
     model_config = SettingsConfigDict(
@@ -46,7 +50,9 @@ async def main() -> None:
     try:
         account = await client.get_account()
         customers = await client.get_customers()
-        agents = await client.get_agents()
+        agents = []
+        for customer_id in _parse_customer_ids(settings.atera_customer_ids):
+            agents.extend(await client.get_agents(customer_id=customer_id))
         alerts = await client.get_alerts()
     except AteraAPIError as exc:
         print(f"Error consultando Atera: {exc}")
@@ -149,6 +155,10 @@ def _print_timestamp(label: str, value: Any) -> None:
 
 def _is_blank(value: Any) -> bool:
     return value is None or str(value).strip() == ""
+
+
+def _parse_customer_ids(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
 
 
 if __name__ == "__main__":

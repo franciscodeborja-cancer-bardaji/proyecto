@@ -40,11 +40,19 @@ class AteraClient:
     async def get_customers(self) -> list[dict[str, Any]]:
         return await self._get_collection("/customers")
 
-    async def get_agents(self) -> list[dict[str, Any]]:
+    async def get_agents(self, customer_id: str | None = None) -> list[dict[str, Any]]:
+        if customer_id:
+            return await self._get_collection(f"/agents/customer/{customer_id}")
         return await self._get_collection("/agents")
 
-    async def get_alerts(self) -> list[dict[str, Any]]:
-        return await self._get_collection("/alerts")
+    async def get_alerts(
+        self,
+        alert_status: str = "Open",
+        items_in_page: int = 200,
+    ) -> list[dict[str, Any]]:
+        return await self._get_collection(
+            f"/alerts?alertStatus={alert_status}&itemsInPage={items_in_page}"
+        )
 
     async def _get_collection(self, endpoint: str) -> list[dict[str, Any]]:
         url = f"{self.base_url}{endpoint}"

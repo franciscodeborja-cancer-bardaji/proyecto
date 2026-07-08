@@ -31,7 +31,12 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
 
     try:
         customers = await client.get_customers()
-        agents = await client.get_agents()
+        if settings.monitored_customer_ids:
+            agents = []
+            for customer_id in settings.monitored_customer_ids:
+                agents.extend(await client.get_agents(customer_id=customer_id))
+        else:
+            agents = await client.get_agents()
         alerts = await client.get_alerts()
         return _map_atera_data(customers, agents, alerts, settings.monitored_customer_ids)
     except AteraAPIError as exc:

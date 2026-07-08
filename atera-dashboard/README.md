@@ -71,6 +71,8 @@ REQUEST_TIMEOUT_SECONDS=20
 
 `ATERA_CUSTOMER_IDS` limita el dashboard a los clientes que interesan al equipo, aunque la API devuelva más clientes.
 
+Para evitar descargas masivas, la app consulta agentes por cliente con `/agents/customer/{id}` y carga alertas abiertas con `alertStatus=Open&itemsInPage=200`.
+
 ## Arranque
 
 ```powershell
