@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+
+{% block title %}{{ company.name }}{% endblock %}
+{% block page_title %}{{ company.name }}{% endblock %}
+
+{% block content %}
+  <section class="detail-header status-border-{{ company.status }}">
+    <div>
+      <span class="status-badge status-{{ company.status }}">{{ company.status|replace("atencion", "Atención")|replace("critico", "Crítico")|replace("correcto", "Correcto") }}</span>
+      <p class="mb-0 mt-2 text-secondary">Prioridad calculada: {{ company.priority_score }}</p>
+    </div>
+    <div class="detail-metrics">
+      <div><span>Total mes</span><strong>{{ total_month_alerts }}</strong></div>
+      <div><span>Abiertas</span><strong>{{ company.open_alerts }}</strong></div>
+      <div><span>Críticas</span><strong>{{ company.critical_alerts }}</strong></div>
+      <div><span>Equipos afectados</span><strong>{{ company.affected_devices }}</strong></div>
+      <div><span>Parches</span><strong>{{ company.pending_patches }}</strong></div>
+      <div><span>Reinicios</span><strong>{{ company.pending_reboots }}</strong></div>
+    </div>
+  </section>
+
+  <ul class="nav nav-tabs app-tabs mt-4" id="companyTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" id="type-tab" data-bs-toggle="tab" data-bs-target="#by-type" type="button" role="tab">Por tipo de alerta</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="device-tab" data-bs-toggle="tab" data-bs-target="#by-device" type="button" role="tab">Por dispositivo</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="timeline-tab" data-bs-toggle="tab" data-bs-target="#timeline" type="button" role="tab">Cronológico</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="actions-tab" data-bs-toggle="tab" data-bs-target="#actions" type="button" role="tab">Pendientes de acción</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link disabled" type="button" aria-disabled="true">Para informe mensual futuro</button>
+    </li>
+  </ul>
+
+  <div class="tab-content table-surface" id="companyTabsContent">
+    <div class="tab-pane fade show active" id="by-type" role="tabpanel" aria-labelledby="type-tab">
+      {% include "partials/alert_type_table.html" %}
+    </div>
+    <div class="tab-pane fade" id="by-device" role="tabpanel" aria-labelledby="device-tab">
+      {% include "partials/device_table.html" %}
+    </div>
+    <div class="tab-pane fade" id="timeline" role="tabpanel" aria-labelledby="timeline-tab">
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Dispositivo</th>
+              <th>Tipo</th>
+              <th>Título</th>
+              <th>Severidad</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for alert in alerts %}
+              <tr>
+                <td class="text-nowrap">{{ alert.created_at }}</td>
+                <td>{{ alert.device_name }}</td>
+                <td>{{ alert.alert_type }}</td>
+                <td>{{ alert.title }}</td>
+                <td><span class="severity severity-{{ alert.severity }}">{{ alert.severity }}</span></td>
+                <td>{{ alert.status }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="6" class="empty-state">No hay alertas registradas.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="tab-pane fade" id="actions" role="tabpanel" aria-labelledby="actions-tab">
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Tipo</th>
+              <th>Objetivo</th>
+              <th>Detalle</th>
+              <th>Severidad</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in action_items %}
+              <tr>
+                <td>{{ item.kind }}</td>
+                <td>{{ item.target }}</td>
+                <td>{{ item.detail }}</td>
+                <td><span class="severity severity-{{ item.severity }}">{{ item.severity }}</span></td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="empty-state">No hay pendientes de acción relevantes.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <section class="future-section mt-4">
+    <h2>Fases futuras</h2>
+    <div class="future-list">
+      <span>Guardar estados manuales de revisión</span>
+      <span>Exportar CSV/Excel</span>
+      <span>Base de datos histórica</span>
+      <span>Generación automática del informe mensual Word</span>
+      <span>IA opcional para redacción</span>
+    </div>
+  </section>
+{% endblock %}
+

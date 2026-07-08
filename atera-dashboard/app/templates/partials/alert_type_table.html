@@ -1,0 +1,29 @@
+<div class="table-responsive">
+  <table class="table align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Tipo de alerta</th>
+        <th>Nº alertas</th>
+        <th>Equipos afectados</th>
+        <th>Criticidad máxima</th>
+        <th>Primera vez</th>
+        <th>Última vez</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for group in grouped_alerts %}
+        <tr>
+          <td>{{ group.alert_type }}</td>
+          <td>{{ group.count }}</td>
+          <td>{{ group.device_name }}</td>
+          <td><span class="severity severity-{{ group.severity_max }}">{{ group.severity_max }}</span></td>
+          <td class="text-nowrap">{{ group.first_seen }}</td>
+          <td class="text-nowrap">{{ group.last_seen }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty-state">No hay alertas agrupadas.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+

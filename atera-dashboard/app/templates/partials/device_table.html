@@ -1,0 +1,42 @@
+<div class="table-responsive">
+  <table class="table align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Dispositivo</th>
+        <th>Tipo</th>
+        <th>Alertas abiertas</th>
+        <th>Críticas</th>
+        <th>Altas</th>
+        <th>Medias</th>
+        <th>Bajas</th>
+        <th>Parches pendientes</th>
+        <th>Reinicio pendiente</th>
+        <th>Última alerta</th>
+        <th>Estado</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for device in devices %}
+        <tr>
+          <td>
+            <strong>{{ device.name }}</strong>
+            <span class="subtle-line">{{ device.os or "SO no disponible" }}</span>
+          </td>
+          <td>{{ device.device_type }}</td>
+          <td>{{ device.open_alerts }}</td>
+          <td>{{ device.critical_alerts }}</td>
+          <td>{{ device.high_alerts }}</td>
+          <td>{{ device.medium_alerts }}</td>
+          <td>{{ device.low_alerts }}</td>
+          <td>{{ device.pending_patches }}</td>
+          <td>{{ "Sí" if device.pending_reboot else "No" }}</td>
+          <td>{{ device.last_alert_text or "Sin alertas abiertas" }}</td>
+          <td><span class="device-status status-{{ device.status|lower }}">{{ device.status }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="11" class="empty-state">No hay equipos disponibles.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+

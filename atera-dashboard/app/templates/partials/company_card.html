@@ -1,0 +1,27 @@
+<a class="company-card status-border-{{ company.status }}" href="/companies/{{ company.id }}">
+  <div class="company-card-header">
+    <div>
+      <h2>{{ company.name }}</h2>
+      <span class="status-badge status-{{ company.status }}">{{ company.status|replace("atencion", "Atención")|replace("critico", "Crítico")|replace("correcto", "Correcto") }}</span>
+    </div>
+    <strong class="score">{{ company.priority_score }}</strong>
+  </div>
+  <div class="company-stats">
+    <div><span>Abiertas</span><strong>{{ company.open_alerts }}</strong></div>
+    <div><span>Críticas</span><strong>{{ company.critical_alerts }}</strong></div>
+    <div><span>Altas</span><strong>{{ company.high_alerts }}</strong></div>
+    <div><span>Medias</span><strong>{{ company.medium_alerts }}</strong></div>
+    <div><span>Bajas</span><strong>{{ company.low_alerts }}</strong></div>
+    <div><span>Equipos</span><strong>{{ company.affected_devices }}</strong></div>
+    <div><span>Parches</span><strong>{{ company.pending_patches }}</strong></div>
+    <div><span>Reinicios</span><strong>{{ company.pending_reboots }}</strong></div>
+  </div>
+  <div class="last-alert">
+    <span>Última alerta</span>
+    <p>{{ company.last_alert_text or "Sin alertas recientes" }}</p>
+    {% if company.last_alert_minutes_ago is not none %}
+      <small>Hace {{ company.last_alert_minutes_ago }} min</small>
+    {% endif %}
+  </div>
+</a>
+

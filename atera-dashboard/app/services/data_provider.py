@@ -1,0 +1,273 @@
+from datetime import UTC, datetime
+from typing import Any
+
+from app.config import Settings
+from app.schemas import Alert, Company, DashboardData, Device, Severity
+from app.services.atera_client import AteraAPIError, AteraClient
+from app.services.mock_data import get_mock_dashboard_data
+from app.services.scoring import (
+    calculate_priority_score,
+    has_affected_servers,
+    status_from_score,
+)
+
+
+async def get_dashboard_data(settings: Settings) -> DashboardData:
+    if settings.use_mock_data:
+        return get_mock_dashboard_data()
+
+    if not settings.atera_api_key:
+        data = get_mock_dashboard_data()
+        data.source = "atera_fallback"
+        data.warning = "No hay ATERA_API_KEY configurada. Se muestran datos simulados."
+        return data
+
+    client = AteraClient(
+        api_key=settings.atera_api_key,
+        base_url=settings.atera_base_url,
+        timeout_seconds=settings.request_timeout_seconds,
+    )
+
+    try:
+        customers = await client.get_customers()
+        agents = await client.get_agents()
+        alerts = await client.get_alerts()
+        return _map_atera_data(customers, agents, alerts)
+    except AteraAPIError as exc:
+        data = get_mock_dashboard_data()
+        data.source = "atera_fallback"
+        data.warning = f"No se pudo cargar Atera ({exc}). Se muestran datos simulados."
+        return data
+
+
+def _map_atera_data(
+    customers: list[dict[str, Any]],
+    agents: list[dict[str, Any]],
+    raw_alerts: list[dict[str, Any]],
+) -> DashboardData:
+    now = datetime.now(UTC)
+    customer_names = {
+        _as_str(_pick(customer, "CustomerID", "customerId", "id", "Id")): _as_str(
+            _pick(customer, "CustomerName", "customerName", "name", "Name")
+        )
+        for customer in customers
+    }
+    customer_names = {key: value for key, value in customer_names.items() if key and value}
+
+    devices = [_map_device(agent, customer_names) for agent in agents]
+    device_by_id = {device.id: device for device in devices}
+    device_by_name = {device.name: device for device in devices}
+    alerts = [
+        _map_alert(alert, customer_names, device_by_id, device_by_name, index)
+        for index, alert in enumerate(raw_alerts, start=1)
+    ]
+
+    all_company_ids = set(customer_names)
+    all_company_ids.update(device.company_id for device in devices)
+    all_company_ids.update(alert.company_id for alert in alerts)
+
+    companies: list[Company] = []
+    for company_id in sorted(all_company_ids):
+        company_devices = [device for device in devices if device.company_id == company_id]
+        company_alerts = [alert for alert in alerts if alert.company_id == company_id]
+        open_alerts = [alert for alert in company_alerts if alert.status == "open"]
+        affected_device_ids = {alert.device_id or alert.device_name for alert in open_alerts}
+
+        for device in company_devices:
+            device_alerts = [
+                alert for alert in open_alerts if alert.device_id == device.id or alert.device_name == device.name
+            ]
+            device.open_alerts = len(device_alerts)
+            device.critical_alerts = _count_severity(device_alerts, "critical")
+            device.high_alerts = _count_severity(device_alerts, "high")
+            device.medium_alerts = _count_severity(device_alerts, "medium")
+            device.low_alerts = _count_severity(device_alerts, "low")
+            latest_device_alert = max(device_alerts, key=lambda alert: alert.created_at, default=None)
+            device.last_alert_text = latest_device_alert.title if latest_device_alert else None
+
+        pending_patches = sum(device.pending_patches for device in company_devices)
+        pending_reboots = sum(1 for device in company_devices if device.pending_reboot)
+        latest_alert = max(company_alerts, key=lambda alert: alert.created_at, default=None)
+        critical_alerts = _count_severity(open_alerts, "critical")
+        high_alerts = _count_severity(open_alerts, "high")
+        medium_alerts = _count_severity(open_alerts, "medium")
+        low_alerts = _count_severity(open_alerts, "low")
+        score = calculate_priority_score(
+            critical_alerts,
+            high_alerts,
+            medium_alerts,
+            low_alerts,
+            pending_reboots,
+            pending_patches,
+            has_affected_servers(company_devices),
+        )
+        companies.append(
+            Company(
+                id=company_id,
+                name=customer_names.get(company_id) or f"Cliente {company_id}",
+                status=status_from_score(score),
+                open_alerts=len(open_alerts),
+                critical_alerts=critical_alerts,
+                high_alerts=high_alerts,
+                medium_alerts=medium_alerts,
+                low_alerts=low_alerts,
+                affected_devices=len(affected_device_ids),
+                pending_patches=pending_patches,
+                pending_reboots=pending_reboots,
+                last_alert_text=latest_alert.title if latest_alert else None,
+                last_alert_minutes_ago=_minutes_ago(latest_alert.created_at, now) if latest_alert else None,
+                priority_score=score,
+            )
+        )
+
+    return DashboardData(
+        companies=sorted(companies, key=lambda company: company.priority_score, reverse=True),
+        devices=devices,
+        alerts=sorted(alerts, key=lambda alert: alert.created_at, reverse=True),
+        source="atera",
+    )
+
+
+def _map_device(
+    agent: dict[str, Any],
+    customer_names: dict[str, str],
+) -> Device:
+    company_id = _as_str(_pick(agent, "CustomerID", "customerId", "customer_id", "ClientID")) or "unknown"
+    name = _as_str(_pick(agent, "MachineName", "DeviceName", "ComputerName", "Name", "name")) or "Equipo sin nombre"
+    os_name = _as_str(_pick(agent, "OS", "OperatingSystem", "os", "operatingSystem")) or None
+    device_type = _detect_device_type(name, os_name, _as_str(_pick(agent, "MachineType", "DeviceType", "type")))
+    return Device(
+        id=_as_str(_pick(agent, "AgentID", "agentId", "id", "Id")) or name,
+        company_id=company_id,
+        name=name,
+        device_type=device_type,
+        os=os_name,
+        ip=_as_str(_pick(agent, "IPAddress", "IpAddress", "ip", "LocalIP")) or None,
+        last_seen=_as_str(_pick(agent, "LastSeen", "lastSeen", "LastLogin", "OnlineSince")) or None,
+        status=_detect_device_status(agent),
+        pending_patches=_as_int(_pick(agent, "PendingPatches", "pendingPatches", "AvailablePatchCount", "availablePatchCount")),
+        pending_reboot=_as_bool(_pick(agent, "PendingReboot", "pendingReboot", "RebootRequired", "rebootRequired")),
+    )
+
+
+def _map_alert(
+    alert: dict[str, Any],
+    customer_names: dict[str, str],
+    device_by_id: dict[str, Device],
+    device_by_name: dict[str, Device],
+    index: int,
+) -> Alert:
+    device_id = _as_str(_pick(alert, "AgentID", "agentId", "DeviceGuid", "deviceId", "device_id")) or None
+    device_name = _as_str(_pick(alert, "DeviceName", "deviceName", "MachineName", "ComputerName", "name"))
+    device = device_by_id.get(device_id or "") or device_by_name.get(device_name)
+    company_id = (
+        _as_str(_pick(alert, "CustomerID", "customerId", "customer_id", "ClientID"))
+        or (device.company_id if device else "")
+        or "unknown"
+    )
+    company_name = (
+        _as_str(_pick(alert, "CustomerName", "customerName", "companyName"))
+        or customer_names.get(company_id)
+        or f"Cliente {company_id}"
+    )
+    if not device_name and device:
+        device_name = device.name
+    return Alert(
+        id=_as_str(_pick(alert, "AlertID", "alertId", "id", "Id")) or f"atera-alert-{index}",
+        company_id=company_id,
+        company_name=company_name,
+        device_id=device_id,
+        device_name=device_name or "Equipo desconocido",
+        alert_type=_as_str(_pick(alert, "AlertCategory", "alertCategory", "Type", "type", "Category")) or "Sin clasificar",
+        title=_as_str(_pick(alert, "Title", "title", "Message", "message", "Description", "description")) or "Alerta sin título",
+        severity=_normalize_severity(_as_str(_pick(alert, "Severity", "severity", "Priority", "priority"))),
+        status=_normalize_status(_as_str(_pick(alert, "Status", "status", "State", "state"))),
+        created_at=_as_str(_pick(alert, "CreatedAt", "createdAt", "CreateDate", "created", "Date")) or datetime.now(UTC).isoformat(),
+        raw=alert,
+    )
+
+
+def _pick(payload: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        if key in payload and payload[key] not in (None, ""):
+            return payload[key]
+    return None
+
+
+def _as_str(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _as_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes", "si", "sí", "required"}
+
+
+def _normalize_severity(value: str) -> Severity:
+    normalized = value.strip().lower()
+    if normalized in {"critical", "critico", "crítico", "fatal"}:
+        return "critical"
+    if normalized in {"high", "alta", "major"}:
+        return "high"
+    if normalized in {"medium", "media", "warning"}:
+        return "medium"
+    if normalized in {"low", "baja", "info", "informational"}:
+        return "low"
+    return "unknown"
+
+
+def _normalize_status(value: str) -> str:
+    normalized = value.strip().lower()
+    if normalized in {"open", "opened", "active", "new", "abierta"}:
+        return "open"
+    if normalized in {"closed", "resolved", "done", "cerrada", "resuelta"}:
+        return "resolved"
+    return "unknown"
+
+
+def _detect_device_type(name: str, os_name: str | None, raw_type: str) -> str:
+    combined = f"{name} {os_name or ''} {raw_type}".lower()
+    if "server" in combined or "srv" in combined:
+        return "server"
+    if "laptop" in combined or "notebook" in combined or "lap" in combined:
+        return "laptop"
+    if "windows" in combined or "pc" in combined or "desktop" in combined:
+        return "pc"
+    return "unknown"
+
+
+def _detect_device_status(agent: dict[str, Any]) -> str:
+    raw = _as_str(_pick(agent, "Online", "online", "Status", "status", "Availability"))
+    if isinstance(_pick(agent, "Online", "online"), bool):
+        return "online" if _pick(agent, "Online", "online") else "offline"
+    normalized = raw.lower()
+    if normalized in {"true", "online", "available", "1"}:
+        return "online"
+    if normalized in {"false", "offline", "unavailable", "0"}:
+        return "offline"
+    return raw or "unknown"
+
+
+def _count_severity(alerts: list[Alert], severity: str) -> int:
+    return sum(1 for alert in alerts if alert.severity == severity)
+
+
+def _minutes_ago(value: str, now: datetime) -> int:
+    try:
+        created = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return max(0, int((now - created).total_seconds() / 60))
+

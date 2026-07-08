@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard general{% endblock %}
+{% block page_title %}Dashboard general{% endblock %}
+
+{% block content %}
+  <section class="metric-grid mb-4">
+    <div class="metric-card">
+      <span>Empresas</span>
+      <strong>{{ companies|length }}</strong>
+    </div>
+    <div class="metric-card">
+      <span>Alertas abiertas</span>
+      <strong>{{ total_open_alerts }}</strong>
+    </div>
+    <div class="metric-card">
+      <span>Críticas</span>
+      <strong>{{ total_critical_alerts }}</strong>
+    </div>
+    <div class="metric-card">
+      <span>Parches pendientes</span>
+      <strong>{{ total_pending_patches }}</strong>
+    </div>
+    <div class="metric-card">
+      <span>Reinicios pendientes</span>
+      <strong>{{ total_pending_reboots }}</strong>
+    </div>
+  </section>
+
+  <section class="company-grid">
+    {% for company in companies %}
+      {% include "partials/company_card.html" %}
+    {% endfor %}
+  </section>
+
+  <section class="future-section mt-4">
+    <h2>Fases futuras</h2>
+    <div class="future-list">
+      <span>Guardar estados manuales de revisión</span>
+      <span>Exportar CSV/Excel</span>
+      <span>Base de datos histórica</span>
+      <span>Generación automática del informe mensual Word</span>
+      <span>IA opcional para redacción</span>
+    </div>
+  </section>
+{% endblock %}
+
