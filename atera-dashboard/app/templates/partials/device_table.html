@@ -27,7 +27,7 @@
           <td>{{ device.high_alerts + device.medium_alerts }}</td>
           <td>{{ device.low_alerts }}</td>
           <td>{{ device.pending_patches }}</td>
-          <td>{{ "Sí" if device.pending_reboot else "No" }}</td>
+          <td>{% if device.pending_reboot is none %}N/D{% else %}{{ "Sí" if device.pending_reboot else "No" }}{% endif %}</td>
           <td>{{ device.last_alert_text or "Sin alertas abiertas" }}</td>
           <td><span class="device-status status-{{ device.status|lower }}">{{ device.status }}</span></td>
         </tr>

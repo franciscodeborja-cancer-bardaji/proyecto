@@ -20,7 +20,7 @@ class Company(BaseModel):
     low_alerts: int = 0
     affected_devices: int = 0
     pending_patches: int = 0
-    pending_reboots: int = 0
+    pending_reboots: int | None = None
     last_alert_text: str | None = None
     last_alert_minutes_ago: int | None = None
     last_alert_age_text: str | None = None
@@ -42,7 +42,7 @@ class Device(BaseModel):
     low_alerts: int = 0
     status: str = "unknown"
     pending_patches: int = 0
-    pending_reboot: bool = False
+    pending_reboot: bool | None = None
     last_alert_text: str | None = None
 
 

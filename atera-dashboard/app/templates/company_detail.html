@@ -15,7 +15,7 @@
       <div><span>Críticas</span><strong>{{ company.critical_alerts }}</strong></div>
       <div><span>Equipos afectados</span><strong>{{ company.affected_devices }}</strong></div>
       <div><span>Parches</span><strong>{{ company.pending_patches }}</strong></div>
-      <div><span>Reinicios</span><strong>{{ company.pending_reboots }}</strong></div>
+      <div><span>Reinicios</span><strong>{{ company.pending_reboots if company.pending_reboots is not none else "N/D" }}</strong></div>
     </div>
   </section>
 

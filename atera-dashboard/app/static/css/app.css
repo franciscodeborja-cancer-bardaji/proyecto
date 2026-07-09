@@ -1,10 +1,11 @@
 :root {
-  --sidebar-bg: #111827;
+  --sidebar-bg: #121722;
   --sidebar-muted: #9ca3af;
-  --page-bg: #f3f6fa;
+  --page-bg: #eef2f6;
   --text: #111827;
   --muted: #667085;
-  --line: #dde3ea;
+  --line: #d8e0e8;
+  --surface: #ffffff;
   --green: #15803d;
   --green-bg: #dcfce7;
   --orange: #c2410c;
@@ -28,8 +29,11 @@ body {
 }
 
 .sidebar {
+  position: sticky;
+  top: 0;
   width: 280px;
   flex: 0 0 280px;
+  height: 100vh;
   background: var(--sidebar-bg);
   color: #fff;
   padding: 24px 18px;
@@ -54,8 +58,14 @@ body {
   width: 40px;
   height: 40px;
   border-radius: 8px;
-  background: #2563eb;
+  background: #fff;
   font-weight: 800;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+}
+
+.brand-mark img {
+  width: 26px;
+  height: 26px;
 }
 
 .sidebar-nav {
@@ -95,7 +105,8 @@ body {
 
 .main-content {
   width: 100%;
-  padding: 28px;
+  max-width: 1680px;
+  padding: 30px;
 }
 
 .topbar {
@@ -104,6 +115,8 @@ body {
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 24px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
 }
 
 .section-kicker {
@@ -154,14 +167,25 @@ body {
 .detail-header,
 .table-surface,
 .future-section {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.06);
 }
 
 .metric-card {
-  padding: 16px;
+  position: relative;
+  min-height: 104px;
+  padding: 18px;
+  overflow: hidden;
+}
+
+.metric-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: #2563eb;
 }
 
 .metric-card span,
@@ -175,8 +199,9 @@ body {
 
 .metric-card strong {
   display: block;
-  margin-top: 4px;
-  font-size: 1.8rem;
+  margin-top: 8px;
+  font-size: 1.95rem;
+  line-height: 1;
 }
 
 .company-grid {
@@ -189,7 +214,7 @@ body {
   display: block;
   color: inherit;
   text-decoration: none;
-  padding: 18px;
+  padding: 20px;
   border-left-width: 5px;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
@@ -208,6 +233,7 @@ body {
 .company-card h2 {
   margin: 0 0 8px;
   font-size: 1.05rem;
+  line-height: 1.25;
 }
 
 .score {
@@ -218,8 +244,16 @@ body {
 .company-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   margin-top: 18px;
+}
+
+.company-stats div {
+  min-height: 52px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #edf1f5;
+  border-radius: 8px;
 }
 
 .company-stats strong {
@@ -421,7 +455,9 @@ body {
   }
 
   .sidebar {
+    position: static;
     width: 100%;
+    height: auto;
     min-height: auto;
   }
 
@@ -444,4 +480,3 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-

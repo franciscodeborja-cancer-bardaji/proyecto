@@ -42,8 +42,9 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
                 agents.extend(await client.get_agents(customer_id=customer_id))
         else:
             agents = await client.get_agents()
+        patch_counts = await _get_available_patch_counts(client, agents)
         alerts = await client.get_alerts()
-        return _map_atera_data(customers, agents, alerts, settings.monitored_customer_ids)
+        return _map_atera_data(customers, agents, alerts, patch_counts, settings.monitored_customer_ids)
     except AteraAPIError as exc:
         data = get_mock_dashboard_data()
         data.source = "atera_fallback"
@@ -51,10 +52,34 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
         return data
 
 
+async def _get_available_patch_counts(
+    client: AteraClient,
+    agents: list[dict[str, Any]],
+) -> dict[str, int]:
+    semaphore = asyncio.Semaphore(8)
+
+    async def count_for_agent(agent: dict[str, Any]) -> tuple[str, int] | None:
+        device_guid = _as_str(_pick(agent, "DeviceGuid", "deviceGuid", "DeviceGUID", "deviceGUID"))
+        if not device_guid:
+            return None
+        try:
+            async with semaphore:
+                patches = await client.get_available_patches(device_guid)
+        except AteraAPIError as exc:
+            agent_name = _as_str(_pick(agent, "MachineName", "AgentName", "Name")) or device_guid
+            logger.warning("No se pudieron cargar parches de %s: %s", agent_name, exc)
+            return device_guid, 0
+        return device_guid, len(patches)
+
+    results = await asyncio.gather(*(count_for_agent(agent) for agent in agents))
+    return {item[0]: item[1] for item in results if item is not None}
+
+
 def _map_atera_data(
     customers: list[dict[str, Any]],
     agents: list[dict[str, Any]],
     raw_alerts: list[dict[str, Any]],
+    patch_counts: dict[str, int] | None = None,
     monitored_customer_ids: set[str] | None = None,
 ) -> DashboardData:
     now = datetime.now(UTC)
@@ -73,7 +98,8 @@ def _map_atera_data(
             if customer_id in monitored_customer_ids
         }
 
-    devices = [_map_device(agent, customer_names) for agent in agents]
+    patch_counts = patch_counts or {}
+    devices = [_map_device(agent, customer_names, patch_counts) for agent in agents]
     if monitored_customer_ids:
         devices = [device for device in devices if device.company_id in monitored_customer_ids]
     device_by_id = {device.id: device for device in devices}
@@ -116,7 +142,11 @@ def _map_atera_data(
             device.last_alert_text = latest_device_alert.title if latest_device_alert else None
 
         pending_patches = sum(device.pending_patches for device in company_devices)
-        pending_reboots = sum(1 for device in company_devices if device.pending_reboot)
+        pending_reboots = (
+            sum(1 for device in company_devices if device.pending_reboot)
+            if any(device.pending_reboot is not None for device in company_devices)
+            else None
+        )
         latest_alert = max(company_alerts, key=lambda alert: alert.created_at, default=None)
         critical_alerts = _count_severity(open_alerts, "critical")
         high_alerts = _count_severity(open_alerts, "high")
@@ -127,7 +157,7 @@ def _map_atera_data(
             high_alerts,
             medium_alerts,
             low_alerts,
-            pending_reboots,
+            pending_reboots or 0,
             pending_patches,
             has_affected_servers(company_devices),
         )
@@ -162,11 +192,13 @@ def _map_atera_data(
 def _map_device(
     agent: dict[str, Any],
     customer_names: dict[str, str],
+    patch_counts: dict[str, int],
 ) -> Device:
     company_id = _as_str(_pick(agent, "CustomerID", "customerId", "customer_id", "ClientID")) or "unknown"
     name = _as_str(_pick(agent, "MachineName", "DeviceName", "ComputerName", "Name", "name")) or "Equipo sin nombre"
     os_name = _as_str(_pick(agent, "OS", "OperatingSystem", "os", "operatingSystem")) or None
     device_type = _detect_device_type(name, os_name, _as_str(_pick(agent, "MachineType", "DeviceType", "type")))
+    device_guid = _as_str(_pick(agent, "DeviceGuid", "deviceGuid", "DeviceGUID", "deviceGUID"))
     return Device(
         id=_as_str(_pick(agent, "AgentID", "AgentId", "agentId", "id", "Id")) or name,
         company_id=company_id,
@@ -176,8 +208,8 @@ def _map_device(
         ip=_as_str(_pick(agent, "IPAddress", "IpAddress", "ip", "LocalIP")) or None,
         last_seen=_as_str(_pick(agent, "LastSeen", "lastSeen", "LastLogin", "OnlineSince")) or None,
         status=_detect_device_status(agent),
-        pending_patches=_as_int(_pick(agent, "PendingPatches", "pendingPatches", "AvailablePatchCount", "availablePatchCount")),
-        pending_reboot=_as_bool(_pick(agent, "PendingReboot", "pendingReboot", "RebootRequired", "rebootRequired")),
+        pending_patches=patch_counts.get(device_guid, 0),
+        pending_reboot=_detect_pending_reboot(agent),
     )
 
 
@@ -251,6 +283,21 @@ def _as_bool(value: Any) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).strip().lower() in {"true", "1", "yes", "si", "sÃ­", "required"}
+
+
+def _detect_pending_reboot(agent: dict[str, Any]) -> bool | None:
+    raw = _pick(
+        agent,
+        "PendingReboot",
+        "pendingReboot",
+        "RebootRequired",
+        "rebootRequired",
+        "RequiresReboot",
+        "requiresReboot",
+    )
+    if raw is None:
+        return None
+    return _as_bool(raw)
 
 
 def _classify_alert_type(title: str, category: str) -> str:
