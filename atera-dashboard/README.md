@@ -8,7 +8,7 @@ La aplicacion ahora guarda sincronizaciones locales en SQLite. La base se crea a
 2. Abre `http://127.0.0.1:8000` y pulsa **Sincronizar ahora**.
 3. En una empresa, abre **Por tipo de alerta** y usa **Revisar** para registrar el estado, tecnico y notas de una agrupacion.
 4. La pantalla **Revision** muestra todas las agrupaciones abiertas y permite filtrarlas por estado, empresa y criticidad.
-5. La pantalla **Exportaciones** descarga CSV de alertas, alertas agrupadas, resumen de empresas y estados manuales.
+5. La pantalla **Exportaciones** descarga un CSV de alertas agrupadas.
 
 La configuracion por defecto es:
 

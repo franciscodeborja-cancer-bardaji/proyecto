@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Empresas{% endblock %}
+{% block page_title %}Empresas{% endblock %}
+
+{% block content %}
+  <section class="companies-intro mb-4">
+    <p class="mb-0">{{ companies|length }} empresas monitorizadas. Selecciona una para consultar sus alertas y equipos.</p>
+  </section>
+
+  <section class="company-grid">
+    {% for company in companies %}
+      {% include "partials/company_card.html" %}
+    {% endfor %}
+  </section>
+{% endblock %}

@@ -16,17 +16,13 @@ async def companies_index(request: Request, db: Session = Depends(get_db)) -> HT
     data = await get_dashboard_or_provider(db, get_settings())
     return request.app.state.templates.TemplateResponse(
         request=request,
-        name="dashboard.html",
+        name="companies.html",
         context={
             "request": request,
             "active_nav": "companies",
             "companies": data.companies,
             "source": data.source,
             "warning": data.warning,
-            "total_open_alerts": sum(company.open_alerts for company in data.companies),
-            "total_critical_alerts": sum(company.critical_alerts for company in data.companies),
-            "total_warning_alerts": sum(company.high_alerts + company.medium_alerts for company in data.companies),
-            "total_info_alerts": sum(company.low_alerts for company in data.companies),
         },
     )
 
