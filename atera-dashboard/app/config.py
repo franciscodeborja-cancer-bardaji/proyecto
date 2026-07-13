@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     database_url: str = Field(
         default="sqlite:///./data/atera_dashboard.sqlite", alias="DATABASE_URL"
     )
+    backup_dir: str = Field(default="data/backups", alias="BACKUP_DIR")
+    backup_retention_days: int = Field(default=30, alias="BACKUP_RETENTION_DAYS")
+    sync_stale_after_minutes: int = Field(default=180, alias="SYNC_STALE_AFTER_MINUTES")
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",

@@ -1,5 +1,7 @@
 import asyncio
 import unittest
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
@@ -8,7 +10,7 @@ import app.models  # noqa: F401
 from app.config import Settings
 from app.db import Base
 from app.main import app
-from app.models import AlertModel
+from app.models import AlertModel, SyncRunModel
 from app.routes.exports import (
     export_alerts,
     export_companies_summary,
@@ -19,6 +21,7 @@ from app.services.alert_grouping import group_alerts
 from app.services.mock_data import get_mock_dashboard_data
 from app.services.scoring import calculate_priority_score
 from app.services.sync_service import make_alert_id, sync_current_data
+from app.services.sync_status import get_sync_status
 
 
 class Phase3Tests(unittest.TestCase):
@@ -57,6 +60,37 @@ class Phase3Tests(unittest.TestCase):
         self.assertTrue(second.success)
         self.assertEqual(first_count, first.alerts_count)
         self.assertEqual(second_count, first_count)
+
+    def test_atera_fallback_preserves_last_real_snapshot(self) -> None:
+        fallback_data = get_mock_dashboard_data()
+        fallback_data.source = "atera_fallback"
+        fallback_data.warning = "Atera no disponible"
+        with self.Session() as db:
+            asyncio.run(sync_current_data(db, Settings(USE_MOCK_DATA=True)))
+            alerts_before = db.scalar(select(func.count()).select_from(AlertModel))
+            with patch("app.services.sync_service.get_provider_data", return_value=fallback_data):
+                result = asyncio.run(sync_current_data(db, Settings(USE_MOCK_DATA=False)))
+            alerts_after = db.scalar(select(func.count()).select_from(AlertModel))
+            latest_run = db.scalars(select(SyncRunModel).order_by(SyncRunModel.id.desc())).first()
+        self.assertFalse(result.success)
+        self.assertEqual(alerts_after, alerts_before)
+        self.assertIsNotNone(latest_run)
+        self.assertFalse(latest_run.success)
+        self.assertEqual(latest_run.source, "atera_fallback")
+
+    def test_sync_status_marks_old_success_as_stale(self) -> None:
+        old_success = SyncRunModel(
+            source="atera",
+            started_at=datetime.now(UTC) - timedelta(hours=4),
+            finished_at=datetime.now(UTC) - timedelta(hours=4),
+            success=True,
+        )
+        with self.Session() as db:
+            db.add(old_success)
+            db.commit()
+            status = get_sync_status(db, stale_after_minutes=180)
+        self.assertEqual(status.last_success, old_success)
+        self.assertTrue(status.is_stale)
 
     def test_csv_exports_have_expected_headers(self) -> None:
         settings = Settings(USE_MOCK_DATA=True)

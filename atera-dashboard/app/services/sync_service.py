@@ -53,6 +53,13 @@ async def sync_current_data(
 
     try:
         data = await get_provider_data(settings)
+        if data.source == "atera_fallback":
+            run.source = data.source
+            run.finished_at = datetime.now(UTC)
+            run.error_message = data.warning or "Atera no devolvió datos utilizables."
+            db.commit()
+            return SyncResult(0, 0, 0, run.source, False, run.error_message)
+
         _persist_dashboard_data(db, data, started_at)
         run.source = data.source
         run.success = True

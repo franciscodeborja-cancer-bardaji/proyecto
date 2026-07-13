@@ -18,12 +18,13 @@ Si eres un desarrollador que necesita mantener este código, entender cómo func
 
 - Persistencia SQLite de empresas, equipos, alertas y sincronizaciones.
 - Dashboard y detalle de empresa desde SQLite cuando hay una sincronizacion previa.
-- Fallback a datos mock si Atera no esta disponible.
+- Fallback temporal a datos mock si Atera no esta disponible, sin sobrescribir el ultimo estado real sincronizado.
 - Agrupacion visual por empresa, equipo y tipo de alerta.
 - Pendientes de accion calculados por criticidad, recurrencia, disponibilidad, parches y reinicios.
 - Exportaciones CSV de alertas, alertas agrupadas, resumen de empresas y sincronizaciones.
 
-No hay revision manual, formularios por alerta, tickets, Word, IA, React, autenticacion ni tareas programadas.
+No hay revision manual, formularios por alerta, tickets, Word, IA, React ni autenticacion.
+Hay sincronizacion y copia de SQLite ejecutables por consola y registrables como tarea diaria de Windows.
 
 ## Instalacion y arranque
 
@@ -44,6 +45,9 @@ ATERA_CUSTOMER_IDS=122,182,103,99,177,233,240,41,245
 USE_MOCK_DATA=true
 REQUEST_TIMEOUT_SECONDS=20
 DATABASE_URL=sqlite:///./data/atera_dashboard.sqlite
+BACKUP_DIR=data/backups
+BACKUP_RETENTION_DAYS=30
+SYNC_STALE_AFTER_MINUTES=180
 ```
 
 La base se crea automaticamente en `data/atera_dashboard.sqlite`. No se borra al reiniciar. Si se quiere reiniciar una base de desarrollo, se puede eliminar ese archivo con la aplicacion detenida y volver a sincronizar.
@@ -53,6 +57,7 @@ La base se crea automaticamente en `data/atera_dashboard.sqlite`. No se borra al
 1. Pulsa **Sincronizar ahora** en el dashboard.
 2. Consulta una empresa para ver agrupaciones, equipos, cronologia y pendientes calculados.
 3. Abre **Exportaciones** para descargar CSV.
+4. Consulta `docs/OPERACION_DIARIA.md` para la tarea programada, las copias y la validacion semanal.
 
 CSV disponibles:
 
@@ -74,4 +79,3 @@ uv run python -m unittest discover -s tests
 - IA opcional para redaccion.
 - Autenticacion.
 - PostgreSQL.
-- Sincronizacion programada.

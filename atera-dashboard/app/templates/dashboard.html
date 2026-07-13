@@ -11,6 +11,45 @@
     <a class="btn btn-outline-secondary" href="/exports">Exportar CSV</a>
   </section>
 
+  <section class="operation-status mb-4" aria-label="Estado de sincronizacion">
+    <div>
+      <span>Ultimo intento</span>
+      {% if sync_status.latest_run and sync_status.latest_run.finished_at %}
+        <strong>{{ sync_status.latest_run.finished_at.strftime('%d/%m/%Y %H:%M UTC') }}</strong>
+      {% else %}
+        <strong>Sin sincronizaciones registradas</strong>
+      {% endif %}
+    </div>
+    <div>
+      <span>Resultado</span>
+      {% if sync_status.latest_run and sync_status.latest_run.success %}
+        <strong class="operation-ok">Correcto</strong>
+      {% elif sync_status.latest_run %}
+        <strong class="operation-error">Fallido</strong>
+      {% else %}
+        <strong class="operation-warning">Pendiente</strong>
+      {% endif %}
+    </div>
+    <div>
+      <span>Datos</span>
+      {% if sync_status.is_stale %}
+        <strong class="operation-warning">Requieren sincronizacion</strong>
+      {% else %}
+        <strong class="operation-ok">Actualizados</strong>
+      {% endif %}
+    </div>
+    <div class="operation-detail">
+      <span>Detalle</span>
+      {% if sync_status.latest_run and not sync_status.latest_run.success %}
+        <strong class="operation-error">{{ sync_status.latest_run.error_message or 'Error sin detalle.' }}</strong>
+      {% elif sync_status.latest_run %}
+        <strong>{{ sync_status.latest_run.customers_count }} empresas, {{ sync_status.latest_run.devices_count }} equipos, {{ sync_status.latest_run.alerts_count }} alertas ({{ sync_status.latest_run.source }})</strong>
+      {% else %}
+        <strong>Ejecuta una sincronizacion para crear el historico local.</strong>
+      {% endif %}
+    </div>
+  </section>
+
   <section class="metric-grid mb-4">
     <div class="metric-card"><span>Empresas</span><strong>{{ companies|length }}</strong></div>
     <div class="metric-card"><span>Alertas abiertas</span><strong>{{ total_open_alerts }}</strong></div>
