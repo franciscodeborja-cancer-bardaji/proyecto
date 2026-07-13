@@ -7,11 +7,16 @@ from sqlalchemy.orm import sessionmaker
 import app.models  # noqa: F401
 from app.config import Settings
 from app.db import Base
+from app.main import app
 from app.models import AlertModel
-from app.routes.exports import export_grouped_alerts
-from app.services.alert_grouping import group_alerts, make_grouped_key
+from app.routes.exports import (
+    export_alerts,
+    export_companies_summary,
+    export_grouped_alerts,
+    export_sync_runs,
+)
+from app.services.alert_grouping import group_alerts
 from app.services.mock_data import get_mock_dashboard_data
-from app.services.review_service import get_review_state_map, save_group_review
 from app.services.scoring import calculate_priority_score
 from app.services.sync_service import make_alert_id, sync_current_data
 
@@ -29,17 +34,13 @@ class Phase3Tests(unittest.TestCase):
         alert = get_mock_dashboard_data().alerts[0]
         self.assertEqual(make_alert_id(alert), make_alert_id(alert))
 
-    def test_grouped_key_is_stable(self) -> None:
+    def test_grouping_is_consistent(self) -> None:
         data = get_mock_dashboard_data()
         first = group_alerts(data.alerts)
         second = group_alerts(list(reversed(data.alerts)))
         self.assertEqual(
-            {group.grouped_key for group in first}, {group.grouped_key for group in second}
-        )
-        group = first[0]
-        self.assertEqual(
-            group.grouped_key,
-            make_grouped_key(group.company_id, group.device_name, group.alert_type),
+            {(group.company_id, group.device_name, group.alert_type, group.count) for group in first},
+            {(group.company_id, group.device_name, group.alert_type, group.count) for group in second},
         )
 
     def test_scoring_accepts_zeroes(self) -> None:
@@ -57,36 +58,35 @@ class Phase3Tests(unittest.TestCase):
         self.assertEqual(first_count, first.alerts_count)
         self.assertEqual(second_count, first_count)
 
-    def test_grouped_alert_export_has_expected_headers(self) -> None:
+    def test_csv_exports_have_expected_headers(self) -> None:
         settings = Settings(USE_MOCK_DATA=True)
         with self.Session() as db:
             asyncio.run(sync_current_data(db, settings))
-            response = asyncio.run(export_grouped_alerts(db=db))
-        header = response.body.decode("utf-8-sig").splitlines()[0]
+            responses = {
+                "alerts": asyncio.run(export_alerts(db=db)),
+                "grouped": asyncio.run(export_grouped_alerts(db=db)),
+                "companies": asyncio.run(export_companies_summary(db=db)),
+                "sync_runs": asyncio.run(export_sync_runs(db=db)),
+            }
+        headers = {
+            name: response.body.decode("utf-8-sig").splitlines()[0]
+            for name, response in responses.items()
+        }
         self.assertEqual(
-            header,
-            "company_name,device_name,alert_type,severity_max,count,first_seen,last_seen,review_status,internal_note,client_note",
+            headers["alerts"],
+            "company_name,device_name,alert_type,title,severity,status,created_at_atera,last_seen_at",
         )
+        self.assertEqual(
+            headers["grouped"],
+            "company_name,device_name,alert_type,severity_max,count,first_seen,last_seen,status",
+        )
+        self.assertIn("pending_reboots", headers["companies"])
+        self.assertIn("error_message", headers["sync_runs"])
 
-    def test_group_review_is_saved_and_reused(self) -> None:
-        data = get_mock_dashboard_data()
-        group = group_alerts(data.alerts)[0]
-        with self.Session() as db:
-            save_group_review(
-                db,
-                grouped_key=group.grouped_key,
-                company_id=group.company_id,
-                device_name=group.device_name,
-                alert_type=group.alert_type,
-                review_status="revisada",
-                technician="Tecnico",
-                internal_note="Nota interna",
-                client_note="Nota cliente",
-            )
-            reviewed = group_alerts(data.alerts, get_review_state_map(db))
-        saved_group = next(item for item in reviewed if item.grouped_key == group.grouped_key)
-        self.assertEqual(saved_group.review_status, "revisada")
-        self.assertEqual(saved_group.internal_note, "Nota interna")
+    def test_ticket_review_routes_are_not_registered(self) -> None:
+        paths = {route.path for route in app.routes if hasattr(route, "path")}
+        self.assertNotIn("/review", paths)
+        self.assertNotIn("/companies/{company_id}/groups/{grouped_key}/review", paths)
 
 
 if __name__ == "__main__":

@@ -5,11 +5,20 @@
 
 {% block content %}
   <section class="exports-list">
+    <a class="export-item" href="/exports/alerts.csv">
+      <div><h2>Descargar alertas CSV</h2><p>Detalle de alertas sincronizadas.</p></div>
+      <span class="btn btn-outline-primary">Descargar</span>
+    </a>
     <a class="export-item" href="/exports/grouped-alerts.csv">
-      <div>
-        <h2>Alertas agrupadas CSV</h2>
-        <p>Incidencias por empresa, equipo y tipo de alerta.</p>
-      </div>
+      <div><h2>Descargar alertas agrupadas CSV</h2><p>Incidencias por empresa, equipo y tipo de alerta.</p></div>
+      <span class="btn btn-outline-primary">Descargar</span>
+    </a>
+    <a class="export-item" href="/exports/companies-summary.csv">
+      <div><h2>Descargar resumen empresas CSV</h2><p>Metricas y prioridad calculada por empresa.</p></div>
+      <span class="btn btn-outline-primary">Descargar</span>
+    </a>
+    <a class="export-item" href="/exports/sync-runs.csv">
+      <div><h2>Descargar sincronizaciones CSV</h2><p>Historial de ejecuciones, origen y resultado.</p></div>
       <span class="btn btn-outline-primary">Descargar</span>
     </a>
   </section>

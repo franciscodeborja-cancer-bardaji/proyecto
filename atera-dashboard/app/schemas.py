@@ -62,7 +62,6 @@ class Alert(BaseModel):
 
 
 class GroupedAlert(BaseModel):
-    grouped_key: str = ""
     company_id: str
     company_name: str
     device_name: str
@@ -72,9 +71,6 @@ class GroupedAlert(BaseModel):
     first_seen: str
     last_seen: str
     status: AlertStatus
-    review_status: str = "nueva"
-    internal_note: str | None = None
-    client_note: str | None = None
 
 
 class DashboardData(BaseModel):

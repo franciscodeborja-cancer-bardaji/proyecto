@@ -8,30 +8,15 @@
     <form method="post" action="/sync">
       <button class="btn btn-primary" type="submit">Sincronizar ahora</button>
     </form>
-    <a class="btn btn-outline-secondary" href="/exports/grouped-alerts.csv">Exportar alertas agrupadas CSV</a>
+    <a class="btn btn-outline-secondary" href="/exports">Exportar CSV</a>
   </section>
 
   <section class="metric-grid mb-4">
-    <div class="metric-card">
-      <span>Empresas</span>
-      <strong>{{ companies|length }}</strong>
-    </div>
-    <div class="metric-card">
-      <span>Alertas abiertas</span>
-      <strong>{{ total_open_alerts }}</strong>
-    </div>
-    <div class="metric-card">
-      <span>Críticas</span>
-      <strong>{{ total_critical_alerts }}</strong>
-    </div>
-    <div class="metric-card">
-      <span>Avisos</span>
-      <strong>{{ total_warning_alerts }}</strong>
-    </div>
-    <div class="metric-card">
-      <span>Informativas</span>
-      <strong>{{ total_info_alerts }}</strong>
-    </div>
+    <div class="metric-card"><span>Empresas</span><strong>{{ companies|length }}</strong></div>
+    <div class="metric-card"><span>Alertas abiertas</span><strong>{{ total_open_alerts }}</strong></div>
+    <div class="metric-card"><span>Cr&iacute;ticas</span><strong>{{ total_critical_alerts }}</strong></div>
+    <div class="metric-card"><span>Avisos</span><strong>{{ total_warning_alerts }}</strong></div>
+    <div class="metric-card"><span>Informativas</span><strong>{{ total_info_alerts }}</strong></div>
   </section>
 
   <section class="company-grid">
@@ -43,11 +28,9 @@
   <section class="future-section mt-4">
     <h2>Fases futuras</h2>
     <div class="future-list">
-      <span>Guardar estados manuales de revisión</span>
-      <span>Exportar CSV/Excel</span>
-      <span>Base de datos histórica</span>
-      <span>Generación automática del informe mensual Word</span>
-      <span>IA opcional para redacción</span>
+      <span>Exportar XLSX real</span>
+      <span>Generaci&oacute;n autom&aacute;tica del informe mensual Word</span>
+      <span>IA opcional para redacci&oacute;n</span>
     </div>
   </section>
 {% endblock %}

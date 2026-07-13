@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.db import init_db
-from app.routes import companies, dashboard, exports, review
+from app.routes import companies, dashboard, exports
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -44,21 +44,6 @@ def status_label(value: str) -> str:
         "open": "Abierta",
         "resolved": "Resuelta",
         "unknown": "Sin clasificar",
-    }
-    return labels.get(value, value)
-
-
-def review_label(value: str) -> str:
-    labels = {
-        "nueva": "Nueva",
-        "revisada": "Revisada",
-        "falso_positivo": "Falso positivo",
-        "resuelta": "Resuelta",
-        "pendiente_cliente": "Pendiente cliente",
-        "pendiente_reinicio": "Pendiente reinicio",
-        "pendiente_actualizacion": "Pendiente actualizacion",
-        "requiere_intervencion": "Requiere intervencion",
-        "ignorada": "Ignorada",
     }
     return labels.get(value, value)
 
@@ -101,11 +86,9 @@ def time_ago(value: str | None) -> str:
 
 app.state.templates.env.filters["severity_label"] = severity_label
 app.state.templates.env.filters["status_label"] = status_label
-app.state.templates.env.filters["review_label"] = review_label
 app.state.templates.env.filters["format_datetime"] = format_datetime
 app.state.templates.env.filters["time_ago"] = time_ago
 
 app.include_router(dashboard.router)
 app.include_router(companies.router)
-app.include_router(review.router)
 app.include_router(exports.router)
