@@ -2,6 +2,18 @@
 
 Aplicacion interna de consulta para un equipo de ciberseguridad y soporte. Muestra datos de Atera, conserva un historico local basico y permite exportarlos sin introducir un flujo de tickets ni de actuaciones manuales.
 
+## Documentación Técnica Completa (Para Desarrolladores)
+
+Si eres un desarrollador que necesita mantener este código, entender cómo funciona o agregar nuevas características, por favor revisa la documentación detallada ubicada en la carpeta `docs/`:
+
+- 🏗️ **[Arquitectura General](docs/ARQUITECTURA.md)**: Cómo funciona FastAPI, el flujo de datos y el modo "Mock".
+- 🗄️ **[Base de Datos](docs/BASE_DE_DATOS.md)**: Esquema de SQLite y modelos de SQLAlchemy.
+- ⚙️ **[Servicios](docs/SERVICIOS.md)**: Lógica de negocio (Cálculo de prioridades, agrupador de alertas, sincronización).
+- 🌐 **[Rutas y UI](docs/RUTAS_Y_UI.md)**: Endpoints y manejo de plantillas Jinja2.
+- 🛠️ **[Desarrollo y Testing](docs/DESARROLLO_Y_TESTING.md)**: Cómo configurar el entorno, lanzar pruebas y guía para modificar código.
+
+---
+
 ## Fase actual
 
 - Persistencia SQLite de empresas, equipos, alertas y sincronizaciones.

@@ -1,0 +1,46 @@
+# Rutas HTTP y UI (Jinja2)
+
+Este documento explica cómo el Atera Dashboard MVP maneja las solicitudes del usuario, obtiene los datos y los renderiza en HTML.
+
+## Configuración de FastAPI
+
+Las rutas están definidas usando `APIRouter` de FastAPI en el directorio `app/routes/`. Se conectan a la aplicación principal en `app/main.py`.
+Dado que es una aplicación que devuelve HTML (Server-Side Rendering) y no JSON APIs, la mayoría de los endpoints devuelven objetos `HTMLResponse` utilizando `Jinja2Templates`.
+
+## Endpoints Principales (`app/routes/`)
+
+### 1. `dashboard.py`
+*   **`GET /`**: La página de inicio del Dashboard.
+    *   Llama a `get_dashboard_or_provider()` para cargar datos desde SQLite (`dashboard_data.get_dashboard_data`) o, si está vacío, desde Atera/mock (`data_provider.get_dashboard_data`).
+    *   Renderiza la plantilla `dashboard.html`.
+*   **`POST /sync`**: Endpoint de acción para forzar una sincronización manual con Atera.
+    *   Ejecuta `sync_service.sync_current_data()`.
+    *   Redirige de nuevo a `/` para que el usuario vea los datos actualizados.
+
+### 2. `companies.py`
+*   **`GET /company/{company_id}`**: Vista de detalle de una empresa específica.
+    *   Obtiene los detalles de la empresa, su infraestructura (servidores y estaciones) y sus alertas agrupadas solicitando la información al `DataProvider`.
+    *   Renderiza la plantilla `company_detail.html`.
+
+### 3. `exports.py`
+Proporciona endpoints para descargar datos directamente en formato CSV (útil para auditorías o manipulación en Excel).
+*   **`GET /exports`**: Interfaz de usuario (`exports.html`) que lista los CSVs disponibles.
+*   **`GET /exports/alerts.csv`**: Descarga todas las alertas crudas registradas.
+*   **`GET /exports/grouped-alerts.csv`**: Descarga las alertas pero ya pasadas por el algoritmo de agrupación.
+*   **`GET /exports/companies-summary.csv`**: Descarga un resumen con los "scores" y el conteo de dispositivos por empresa.
+*   **`GET /exports/sync-runs.csv`**: Historial de sincronizaciones para comprobar fallos.
+
+*Nota técnica:* Para generar los CSV, se utilizan generadores de Python (`yield`) junto con `StreamingResponse` de FastAPI para evitar cargar datos masivos en memoria de golpe.
+
+## Interfaz de Usuario y Plantillas (`app/templates/`)
+
+La UI utiliza **Jinja2** para la renderización. Los archivos HTML se encuentran en `app/templates/`.
+
+*   `base.html`: Es la plantilla maestra o "layout". Contiene la estructura básica del HTML5, el menú de navegación, incluye Bootstrap por CDN + CSS propio (`app/static/css/app.css`) y define los bloques (`{% block content %}`) donde las demás páginas inyectan su contenido.
+*   `dashboard.html`: Extiende de `base.html`. Muestra el botón de sincronizar y la tabla/lista de empresas priorizadas.
+*   `company_detail.html`: Vista profunda que tabula servidores, estaciones de trabajo, parches pendientes y desglosa las alertas agrupadas.
+*   `partials/`: (Opcional/estructural) Se utiliza para componentes HTML reutilizables, como tarjetas de alerta individuales, manteniendo el código de las vistas principales más limpio.
+
+### Manejo de Archivos Estáticos
+
+Si en algún momento es necesario agregar CSS personalizado estricto, imágenes o scripts JavaScript (JS), estos deben ubicarse en `app/static/`. FastAPI está configurado en `main.py` para montar y servir este directorio de forma automática bajo la ruta `/static`.
