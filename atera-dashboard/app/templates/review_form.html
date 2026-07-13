@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Revisar alerta{% endblock %}
+{% block page_title %}Revisar alerta{% endblock %}
+
+{% block content %}
+  <section class="review-form-layout">
+    <aside class="review-context">
+      <span class="section-kicker">{{ company.name }}</span>
+      <h2>{{ group.alert_type }}</h2>
+      <dl>
+        <div><dt>Equipo</dt><dd>{{ group.device_name }}</dd></div>
+        <div><dt>Alertas agrupadas</dt><dd>{{ group.count }}</dd></div>
+        <div><dt>Criticidad maxima</dt><dd><span class="severity severity-{{ group.severity_max }}">{{ group.severity_max|severity_label }}</span></dd></div>
+        <div><dt>Ultima vez</dt><dd>{{ group.last_seen|format_datetime }}</dd></div>
+      </dl>
+    </aside>
+    <form class="review-form" method="post" action="/companies/{{ company.id }}/groups/{{ group.grouped_key }}/review">
+      <div>
+        <label for="review_status">Estado de revision</label>
+        <select class="form-select" id="review_status" name="review_status" required>
+          {% set current_status = review_state.review_status if review_state else 'nueva' %}
+          {% for item in review_statuses %}
+            <option value="{{ item }}" {% if item == current_status %}selected{% endif %}>{{ item|review_label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="technician">Tecnico</label>
+        <input class="form-control" id="technician" name="technician" value="{{ review_state.technician if review_state and review_state.technician else '' }}">
+      </div>
+      <div>
+        <label for="internal_note">Observacion interna</label>
+        <textarea class="form-control" id="internal_note" name="internal_note" rows="5">{{ review_state.internal_note if review_state and review_state.internal_note else '' }}</textarea>
+      </div>
+      <div>
+        <label for="client_note">Texto para cliente</label>
+        <textarea class="form-control" id="client_note" name="client_note" rows="4">{{ review_state.client_note if review_state and review_state.client_note else '' }}</textarea>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Guardar</button>
+        <a class="btn btn-outline-secondary" href="/companies/{{ company.id }}#by-type">Cancelar</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

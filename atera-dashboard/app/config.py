@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     )
     use_mock_data: bool = Field(default=True, alias="USE_MOCK_DATA")
     request_timeout_seconds: int = Field(default=20, alias="REQUEST_TIMEOUT_SECONDS")
+    database_url: str = Field(
+        default="sqlite:///./data/atera_dashboard.sqlite", alias="DATABASE_URL"
+    )
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",

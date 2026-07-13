@@ -1,5 +1,31 @@
 # Atera Dashboard MVP
 
+## Fase 3: persistencia, historico y revision
+
+La aplicacion ahora guarda sincronizaciones locales en SQLite. La base se crea automaticamente en `data/atera_dashboard.sqlite` al arrancar y no se borra al reiniciar.
+
+1. Arranca la aplicacion con `uv run uvicorn app.main:app --reload`.
+2. Abre `http://127.0.0.1:8000` y pulsa **Sincronizar ahora**.
+3. En una empresa, abre **Por tipo de alerta** y usa **Revisar** para registrar el estado, tecnico y notas de una agrupacion.
+4. La pantalla **Revision** muestra todas las agrupaciones abiertas y permite filtrarlas por estado, empresa y criticidad.
+5. La pantalla **Exportaciones** descarga CSV de alertas, alertas agrupadas, resumen de empresas y estados manuales.
+
+La configuracion por defecto es:
+
+```env
+DATABASE_URL=sqlite:///./data/atera_dashboard.sqlite
+```
+
+Para ejecutar las comprobaciones basicas:
+
+```powershell
+uv run python -m unittest discover -s tests
+```
+
+Limitaciones de esta fase: no hay sincronizacion programada, informes Word, XLSX, autenticacion ni integracion de tickets. Las alertas se conservan como historico; una alerta se marca como resuelta cuando Atera la devuelve con ese estado.
+
+Fases futuras: XLSX real, preparador e informe mensual Word, IA opcional, autenticacion, PostgreSQL y sincronizacion programada.
+
 MVP de una aplicación interna para un pequeño equipo de ciberseguridad/soporte que trabaja con Atera. La primera fase permite visualizar un dashboard operativo con datos simulados y, si hay credenciales, intentar cargar datos reales desde la API de Atera.
 
 ## Qué hace

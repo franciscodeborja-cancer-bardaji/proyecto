@@ -3,11 +3,13 @@
     <thead>
       <tr>
         <th>Tipo de alerta</th>
-        <th>Nº alertas</th>
-        <th>Equipos afectados</th>
+        <th>N&#186; alertas</th>
+        <th>Equipo afectado</th>
         <th>Nivel</th>
         <th>Primera vez</th>
-        <th>Última vez</th>
+        <th>&Uacute;ltima vez</th>
+        <th>Revisi&oacute;n</th>
+        <th></th>
       </tr>
     </thead>
     <tbody>
@@ -22,9 +24,11 @@
             {{ group.last_seen|format_datetime }}
             <span class="subtle-line">{{ group.last_seen|time_ago }}</span>
           </td>
+          <td><span class="review-status review-{{ group.review_status }}">{{ group.review_status|review_label }}</span></td>
+          <td><a class="btn btn-sm btn-outline-primary" href="/companies/{{ group.company_id }}/groups/{{ group.grouped_key }}/review">Revisar</a></td>
         </tr>
       {% else %}
-        <tr><td colspan="6" class="empty-state">No hay alertas agrupadas.</td></tr>
+        <tr><td colspan="8" class="empty-state">No hay alertas agrupadas.</td></tr>
       {% endfor %}
     </tbody>
   </table>

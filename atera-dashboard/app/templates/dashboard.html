@@ -4,6 +4,13 @@
 {% block page_title %}Dashboard general{% endblock %}
 
 {% block content %}
+  <section class="page-actions mb-4">
+    <form method="post" action="/sync">
+      <button class="btn btn-primary" type="submit">Sincronizar ahora</button>
+    </form>
+    <a class="btn btn-outline-secondary" href="/exports">Exportar CSV</a>
+  </section>
+
   <section class="metric-grid mb-4">
     <div class="metric-card">
       <span>Empresas</span>

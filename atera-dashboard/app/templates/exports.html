@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Exportaciones{% endblock %}
+{% block page_title %}Exportaciones{% endblock %}
+
+{% block content %}
+  <section class="exports-list">
+    <a class="export-item" href="/exports/alerts.csv">
+      <div><h2>Alertas CSV</h2><p>Detalle de cada alerta sincronizada y su estado de revision.</p></div>
+      <span class="btn btn-outline-primary">Descargar</span>
+    </a>
+    <a class="export-item" href="/exports/grouped-alerts.csv">
+      <div><h2>Alertas agrupadas CSV</h2><p>Incidencias por empresa, equipo y tipo de alerta.</p></div>
+      <span class="btn btn-outline-primary">Descargar</span>
+    </a>
+    <a class="export-item" href="/exports/companies-summary.csv">
+      <div><h2>Resumen de empresas CSV</h2><p>Metricas operativas y prioridad calculada por empresa.</p></div>
+      <span class="btn btn-outline-primary">Descargar</span>
+    </a>
+    <a class="export-item" href="/exports/review-states.csv">
+      <div><h2>Estados de revision CSV</h2><p>Estados manuales, tecnico y notas registradas.</p></div>
+      <span class="btn btn-outline-primary">Descargar</span>
+    </a>
+  </section>
+  <p class="text-secondary mt-4 mb-0">Las exportaciones usan datos ya sincronizados. Ejecuta una sincronizacion si todavia no hay historico local.</p>
+{% endblock %}

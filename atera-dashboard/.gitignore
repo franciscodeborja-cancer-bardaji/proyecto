@@ -8,4 +8,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
-
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal

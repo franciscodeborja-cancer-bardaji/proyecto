@@ -57,10 +57,12 @@ class Alert(BaseModel):
     severity: Severity = "unknown"
     status: AlertStatus = "unknown"
     created_at: str
+    last_seen_at: str | None = None
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
 class GroupedAlert(BaseModel):
+    grouped_key: str = ""
     company_id: str
     company_name: str
     device_name: str
@@ -70,11 +72,14 @@ class GroupedAlert(BaseModel):
     first_seen: str
     last_seen: str
     status: AlertStatus
+    review_status: str = "nueva"
+    internal_note: str | None = None
+    client_note: str | None = None
 
 
 class DashboardData(BaseModel):
     companies: list[Company]
     devices: list[Device]
     alerts: list[Alert]
-    source: Literal["mock", "atera", "atera_fallback"] = "mock"
+    source: Literal["mock", "atera", "atera_fallback", "database"] = "mock"
     warning: str | None = None
