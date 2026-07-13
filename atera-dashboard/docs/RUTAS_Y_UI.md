@@ -36,10 +36,10 @@ Proporciona endpoints para descargar datos directamente en formato CSV (útil pa
 
 La UI utiliza **Jinja2** para la renderización. Los archivos HTML se encuentran en `app/templates/`.
 
-*   `base.html`: Es la plantilla maestra o "layout". Contiene la estructura básica del HTML5, el menú de navegación, inclusión de hojas de estilo básicas (TailwindCSS por CDN para este MVP) y define los bloques (`{% block content %}`) donde las demás páginas inyectan su contenido.
+*   `base.html`: Es la plantilla maestra o "layout". Contiene la estructura básica del HTML5, el menú de navegación, incluye Bootstrap por CDN + CSS propio (`app/static/css/app.css`) y define los bloques (`{% block content %}`) donde las demás páginas inyectan su contenido.
 *   `dashboard.html`: Extiende de `base.html`. Muestra el botón de sincronizar y la tabla/lista de empresas priorizadas.
 *   `company_detail.html`: Vista profunda que tabula servidores, estaciones de trabajo, parches pendientes y desglosa las alertas agrupadas.
-*   `partials/`: (Opcional/estructural) Se utiliza para componentes HTML reutilizables, como tarjetas de alerta individuales, mantienendo el código de las vistas principales más limpio.
+*   `partials/`: (Opcional/estructural) Se utiliza para componentes HTML reutilizables, como tarjetas de alerta individuales, manteniendo el código de las vistas principales más limpio.
 
 ### Manejo de Archivos Estáticos
 
