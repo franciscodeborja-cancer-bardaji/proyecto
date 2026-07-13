@@ -11,10 +11,10 @@ Dado que es una aplicación que devuelve HTML (Server-Side Rendering) y no JSON 
 
 ### 1. `dashboard.py`
 *   **`GET /`**: La página de inicio del Dashboard.
-    *   Llama a `get_dashboard_data()` para obtener las métricas globales y la lista priorizada de empresas.
+    *   Llama a `get_dashboard_or_provider()` para cargar datos desde SQLite (`dashboard_data.get_dashboard_data`) o, si está vacío, desde Atera/mock (`data_provider.get_dashboard_data`).
     *   Renderiza la plantilla `dashboard.html`.
 *   **`POST /sync`**: Endpoint de acción para forzar una sincronización manual con Atera.
-    *   Ejecuta `sync_service.run_full_sync()`.
+    *   Ejecuta `sync_service.sync_current_data()`.
     *   Redirige de nuevo a `/` para que el usuario vea los datos actualizados.
 
 ### 2. `companies.py`
