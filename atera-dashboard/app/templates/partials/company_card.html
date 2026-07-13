@@ -6,14 +6,13 @@
     </div>
     <strong class="score">{{ company.priority_score }}</strong>
   </div>
-  <div class="company-stats">
+  <div class="company-stats company-stats-compact">
     <div><span>Abiertas</span><strong>{{ company.open_alerts }}</strong></div>
     <div><span>Críticas</span><strong>{{ company.critical_alerts }}</strong></div>
     <div><span>Avisos</span><strong>{{ company.high_alerts + company.medium_alerts }}</strong></div>
     <div><span>Informativas</span><strong>{{ company.low_alerts }}</strong></div>
     <div><span>Equipos</span><strong>{{ company.affected_devices }}</strong></div>
     <div><span>Parches</span><strong>{{ company.pending_patches }}</strong></div>
-    <div><span>Reinicios</span><strong>{{ company.pending_reboots if company.pending_reboots is not none else "N/D" }}</strong></div>
   </div>
   <div class="last-alert">
     <span>Última alerta</span>

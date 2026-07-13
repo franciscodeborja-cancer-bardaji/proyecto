@@ -10,13 +10,14 @@ def calculate_priority_score(
     pending_patches: int,
     has_affected_servers: bool,
 ) -> int:
+    patch_score = min(pending_patches, 20)
     score = (
         critical_alerts * 10
         + high_alerts * 5
         + medium_alerts * 2
         + low_alerts
         + pending_reboots * 4
-        + pending_patches * 3
+        + patch_score
     )
     if has_affected_servers:
         score += 10
@@ -33,4 +34,3 @@ def status_from_score(score: int) -> CompanyStatus:
 
 def has_affected_servers(devices: list[Device]) -> bool:
     return any(device.device_type == "server" and device.open_alerts > 0 for device in devices)
-

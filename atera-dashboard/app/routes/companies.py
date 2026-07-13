@@ -60,6 +60,7 @@ async def company_detail(request: Request, company_id: str) -> HTMLResponse:
 
 def _build_action_items(alerts, devices, grouped_alerts):
     items = []
+    severity_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "unknown": 0}
 
     for group in grouped_alerts:
         if group.status != "open":
@@ -93,13 +94,4 @@ def _build_action_items(alerts, devices, grouped_alerts):
                     "severity": "medium",
                 }
             )
-        if device.status.lower() == "offline":
-            items.append(
-                {
-                    "target": device.name,
-                    "detail": device.last_seen or "Sin ultima conexion disponible",
-                    "severity": "low",
-                }
-            )
-
-    return items
+    return sorted(items, key=lambda item: severity_rank.get(item["severity"], 0), reverse=True)

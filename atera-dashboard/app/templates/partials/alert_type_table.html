@@ -17,8 +17,11 @@
           <td>{{ group.count }}</td>
           <td>{{ group.device_name }}</td>
           <td><span class="severity severity-{{ group.severity_max }}">{{ group.severity_max|severity_label }}</span></td>
-          <td class="text-nowrap">{{ group.first_seen }}</td>
-          <td class="text-nowrap">{{ group.last_seen }}</td>
+          <td class="text-nowrap">{{ group.first_seen|format_datetime }}</td>
+          <td class="text-nowrap">
+            {{ group.last_seen|format_datetime }}
+            <span class="subtle-line">{{ group.last_seen|time_ago }}</span>
+          </td>
         </tr>
       {% else %}
         <tr><td colspan="6" class="empty-state">No hay alertas agrupadas.</td></tr>

@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -30,7 +31,55 @@ def severity_label(value: str) -> str:
     return labels.get(value, value)
 
 
+def status_label(value: str) -> str:
+    labels = {
+        "open": "Abierta",
+        "resolved": "Resuelta",
+        "unknown": "Sin clasificar",
+    }
+    return labels.get(value, value)
+
+
+def format_datetime(value: str | None) -> str:
+    if not value:
+        return "N/D"
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone().strftime("%d/%m/%Y %H:%M")
+
+
+def time_ago(value: str | None) -> str:
+    if not value:
+        return ""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    minutes = max(0, int((datetime.now(UTC) - parsed.astimezone(UTC)).total_seconds() / 60))
+    if minutes <= 100:
+        return f"Hace {minutes} min"
+    days, remainder = divmod(minutes, 24 * 60)
+    hours, mins = divmod(remainder, 60)
+    parts = []
+    if days:
+        parts.append(f"{days} d")
+    if hours:
+        parts.append(f"{hours} h")
+    if mins or not parts:
+        parts.append(f"{mins} min")
+    return "Hace " + " ".join(parts)
+
+
 app.state.templates.env.filters["severity_label"] = severity_label
+app.state.templates.env.filters["status_label"] = status_label
+app.state.templates.env.filters["format_datetime"] = format_datetime
+app.state.templates.env.filters["time_ago"] = time_ago
 
 app.include_router(dashboard.router)
 app.include_router(companies.router)

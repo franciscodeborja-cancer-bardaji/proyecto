@@ -15,6 +15,8 @@ from app.services.scoring import (
 
 
 logger = logging.getLogger(__name__)
+PATCH_CACHE_TTL_SECONDS = 600
+_PATCH_CACHE: dict[str, tuple[datetime, int]] = {}
 
 
 async def get_dashboard_data(settings: Settings) -> DashboardData:
@@ -62,14 +64,22 @@ async def _get_available_patch_counts(
         device_guid = _as_str(_pick(agent, "DeviceGuid", "deviceGuid", "DeviceGUID", "deviceGUID"))
         if not device_guid:
             return None
+        now = datetime.now(UTC)
+        cached = _PATCH_CACHE.get(device_guid)
+        if cached and (now - cached[0]).total_seconds() < PATCH_CACHE_TTL_SECONDS:
+            return device_guid, cached[1]
         try:
             async with semaphore:
                 patches = await client.get_available_patches(device_guid)
         except AteraAPIError as exc:
             agent_name = _as_str(_pick(agent, "MachineName", "AgentName", "Name")) or device_guid
             logger.warning("No se pudieron cargar parches de %s: %s", agent_name, exc)
+            if cached:
+                return device_guid, cached[1]
             return device_guid, 0
-        return device_guid, len(patches)
+        count = len(patches)
+        _PATCH_CACHE[device_guid] = (datetime.now(UTC), count)
+        return device_guid, count
 
     results = await asyncio.gather(*(count_for_agent(agent) for agent in agents))
     return {item[0]: item[1] for item in results if item is not None}

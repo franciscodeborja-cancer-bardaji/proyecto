@@ -60,12 +60,15 @@
           <tbody>
             {% for alert in alerts %}
               <tr>
-                <td class="text-nowrap">{{ alert.created_at }}</td>
+                <td class="text-nowrap">
+                  {{ alert.created_at|format_datetime }}
+                  <span class="subtle-line">{{ alert.created_at|time_ago }}</span>
+                </td>
                 <td>{{ alert.device_name }}</td>
                 <td>{{ alert.alert_type }}</td>
                 <td>{{ alert.title }}</td>
                 <td><span class="severity severity-{{ alert.severity }}">{{ alert.severity|severity_label }}</span></td>
-                <td>{{ alert.status }}</td>
+                <td>{{ alert.status|status_label }}</td>
               </tr>
             {% else %}
               <tr><td colspan="6" class="empty-state">No hay alertas registradas.</td></tr>

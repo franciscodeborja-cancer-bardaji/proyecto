@@ -261,6 +261,14 @@ body {
   font-size: 1.15rem;
 }
 
+.company-stats-compact div:nth-child(5) {
+  grid-column: 2;
+}
+
+.company-stats-compact div:nth-child(6) {
+  grid-column: 3;
+}
+
 .last-alert {
   min-height: 84px;
   margin-top: 16px;
@@ -355,6 +363,34 @@ body {
   border-bottom: 1px solid var(--line);
   font-size: 0.78rem;
   text-transform: uppercase;
+}
+
+.sortable-header {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sortable-header::after {
+  content: "";
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-left: 7px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  opacity: 0.28;
+  vertical-align: middle;
+}
+
+.sortable-header.sort-asc::after {
+  border-top: 0;
+  border-bottom: 5px solid currentColor;
+  opacity: 0.78;
+}
+
+.sortable-header.sort-desc::after {
+  opacity: 0.78;
 }
 
 .subtle-line {
@@ -478,5 +514,10 @@ body {
 
   .company-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .company-stats-compact div:nth-child(5),
+  .company-stats-compact div:nth-child(6) {
+    grid-column: auto;
   }
 }
