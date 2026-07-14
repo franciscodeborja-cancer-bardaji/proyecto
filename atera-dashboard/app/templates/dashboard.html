@@ -4,6 +4,7 @@
 {% block page_title %}Dashboard general{% endblock %}
 
 {% block content %}
+  {% set current_sync = sync_status|default(none) %}
   <section class="page-actions mb-4">
     <form method="post" action="/sync">
       <button class="btn btn-primary" type="submit">Sincronizar ahora</button>
@@ -14,17 +15,17 @@
   <section class="operation-status mb-4" aria-label="Estado de sincronizacion">
     <div>
       <span>Ultimo intento</span>
-      {% if sync_status.latest_run and sync_status.latest_run.finished_at %}
-        <strong>{{ sync_status.latest_run.finished_at.strftime('%d/%m/%Y %H:%M UTC') }}</strong>
+      {% if current_sync and current_sync.latest_run and current_sync.latest_run.finished_at %}
+        <strong>{{ current_sync.latest_run.finished_at.strftime('%d/%m/%Y %H:%M UTC') }}</strong>
       {% else %}
         <strong>Sin sincronizaciones registradas</strong>
       {% endif %}
     </div>
     <div>
       <span>Resultado</span>
-      {% if sync_status.latest_run and sync_status.latest_run.success %}
+      {% if current_sync and current_sync.latest_run and current_sync.latest_run.success %}
         <strong class="operation-ok">Correcto</strong>
-      {% elif sync_status.latest_run %}
+      {% elif current_sync and current_sync.latest_run %}
         <strong class="operation-error">Fallido</strong>
       {% else %}
         <strong class="operation-warning">Pendiente</strong>
@@ -32,7 +33,7 @@
     </div>
     <div>
       <span>Datos</span>
-      {% if sync_status.is_stale %}
+      {% if not current_sync or current_sync.is_stale %}
         <strong class="operation-warning">Requieren sincronizacion</strong>
       {% else %}
         <strong class="operation-ok">Actualizados</strong>
@@ -40,10 +41,10 @@
     </div>
     <div class="operation-detail">
       <span>Detalle</span>
-      {% if sync_status.latest_run and not sync_status.latest_run.success %}
-        <strong class="operation-error">{{ sync_status.latest_run.error_message or 'Error sin detalle.' }}</strong>
-      {% elif sync_status.latest_run %}
-        <strong>{{ sync_status.latest_run.customers_count }} empresas, {{ sync_status.latest_run.devices_count }} equipos, {{ sync_status.latest_run.alerts_count }} alertas ({{ sync_status.latest_run.source }})</strong>
+      {% if current_sync and current_sync.latest_run and not current_sync.latest_run.success %}
+        <strong class="operation-error">{{ current_sync.latest_run.error_message or 'Error sin detalle.' }}</strong>
+      {% elif current_sync and current_sync.latest_run %}
+        <strong>{{ current_sync.latest_run.customers_count }} empresas, {{ current_sync.latest_run.devices_count }} equipos, {{ current_sync.latest_run.alerts_count }} alertas ({{ current_sync.latest_run.source }})</strong>
       {% else %}
         <strong>Ejecuta una sincronizacion para crear el historico local.</strong>
       {% endif %}

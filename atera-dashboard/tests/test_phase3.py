@@ -3,6 +3,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
@@ -121,6 +122,12 @@ class Phase3Tests(unittest.TestCase):
         paths = {route.path for route in app.routes if hasattr(route, "path")}
         self.assertNotIn("/review", paths)
         self.assertNotIn("/companies/{company_id}/groups/{grouped_key}/review", paths)
+
+    def test_dashboard_renders_successfully(self) -> None:
+        with TestClient(app) as client:
+            response = client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Estado de sincronizacion", response.text)
 
 
 if __name__ == "__main__":
