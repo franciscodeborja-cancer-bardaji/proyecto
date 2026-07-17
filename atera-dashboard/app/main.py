@@ -1,7 +1,8 @@
 import logging
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -11,6 +12,10 @@ from app.db import init_db
 from app.routes import companies, dashboard, exports
 
 BASE_DIR = Path(__file__).resolve().parent
+try:
+    MADRID_TZ = ZoneInfo("Europe/Madrid")
+except ZoneInfoNotFoundError:
+    MADRID_TZ = None
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,16 +53,45 @@ def status_label(value: str) -> str:
     return labels.get(value, value)
 
 
-def format_datetime(value: str | None) -> str:
+def format_datetime(value: str | datetime | None) -> str:
     if not value:
         return "N/D"
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return value
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return value
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone().strftime("%d/%m/%Y %H:%M")
+    return _format_madrid_datetime(parsed)
+
+
+def _format_madrid_datetime(value: datetime) -> str:
+    value_utc = value.astimezone(UTC)
+    if MADRID_TZ is not None:
+        return value_utc.astimezone(MADRID_TZ).strftime("%d/%m/%Y %H:%M %Z")
+
+    offset_hours = 2 if _is_madrid_summer_time(value_utc) else 1
+    zone = timezone(timedelta(hours=offset_hours), name="CEST" if offset_hours == 2 else "CET")
+    return value_utc.astimezone(zone).strftime("%d/%m/%Y %H:%M %Z")
+
+
+def _is_madrid_summer_time(value_utc: datetime) -> bool:
+    year = value_utc.year
+    dst_start = _last_sunday(year, 3).replace(hour=1, minute=0, second=0, microsecond=0, tzinfo=UTC)
+    dst_end = _last_sunday(year, 10).replace(hour=1, minute=0, second=0, microsecond=0, tzinfo=UTC)
+    return dst_start <= value_utc < dst_end
+
+
+def _last_sunday(year: int, month: int) -> datetime:
+    day = 31
+    while True:
+        candidate = datetime(year, month, day)
+        if candidate.weekday() == 6:
+            return candidate
+        day -= 1
 
 
 def time_ago(value: str | None) -> str:

@@ -10,13 +10,13 @@
 
   <section class="detail-header status-border-{{ company.status }}">
     <div>
-      <span class="status-badge status-{{ company.status }}">{{ company.status|replace("atencion", "Atenci&oacute;n")|replace("critico", "Cr&iacute;tico")|replace("correcto", "Correcto") }}</span>
+      <span class="status-badge status-{{ company.status }}">{{ company.status|replace("atencion", "Atención")|replace("critico", "Crítico")|replace("correcto", "Correcto") }}</span>
       <p class="mb-0 mt-2 text-secondary">Prioridad calculada: {{ company.priority_score }}</p>
     </div>
     <div class="detail-metrics">
       <div><span>Total mes</span><strong>{{ total_month_alerts }}</strong></div>
       <div><span>Abiertas</span><strong>{{ company.open_alerts }}</strong></div>
-      <div><span>Cr&iacute;ticas</span><strong>{{ company.critical_alerts }}</strong></div>
+      <div><span>Críticas</span><strong>{{ company.critical_alerts }}</strong></div>
       <div><span>Equipos afectados</span><strong>{{ company.affected_devices }}</strong></div>
       <div><span>Parches</span><strong>{{ company.pending_patches }}</strong></div>
       <div><span>Reinicios</span><strong>{{ company.pending_reboots if company.pending_reboots is not none else "N/D" }}</strong></div>
@@ -31,10 +31,10 @@
       <button class="nav-link" id="device-tab" data-bs-toggle="tab" data-bs-target="#by-device" type="button" role="tab">Por dispositivo</button>
     </li>
     <li class="nav-item" role="presentation">
-      <button class="nav-link" id="timeline-tab" data-bs-toggle="tab" data-bs-target="#timeline" type="button" role="tab">Cronol&oacute;gico</button>
+      <button class="nav-link" id="timeline-tab" data-bs-toggle="tab" data-bs-target="#timeline" type="button" role="tab">Cronológico</button>
     </li>
     <li class="nav-item" role="presentation">
-      <button class="nav-link" id="actions-tab" data-bs-toggle="tab" data-bs-target="#actions" type="button" role="tab">Pendientes de acci&oacute;n</button>
+      <button class="nav-link" id="actions-tab" data-bs-toggle="tab" data-bs-target="#actions" type="button" role="tab">Pendientes de acción</button>
     </li>
     <li class="nav-item" role="presentation">
       <button class="nav-link disabled" type="button" aria-disabled="true">Para informe mensual futuro</button>
@@ -56,7 +56,7 @@
               <th>Fecha</th>
               <th>Dispositivo</th>
               <th>Tipo</th>
-              <th>T&iacute;tulo</th>
+              <th>Título</th>
               <th>Severidad</th>
               <th>Estado</th>
             </tr>
@@ -82,7 +82,7 @@
       </div>
     </div>
     <div class="tab-pane fade" id="actions" role="tabpanel" aria-labelledby="actions-tab">
-      <p class="automatic-note">Elementos destacados autom&aacute;ticamente por criticidad, recurrencia o estado.</p>
+      <p class="automatic-note">Elementos destacados automáticamente por criticidad, recurrencia o estado.</p>
       <div class="table-responsive">
         <table class="table align-middle mb-0">
           <thead>
@@ -106,7 +106,7 @@
                 <td>{{ item.reason }}</td>
               </tr>
             {% else %}
-              <tr><td colspan="6" class="empty-state">No hay pendientes de acci&oacute;n relevantes.</td></tr>
+              <tr><td colspan="6" class="empty-state">No hay pendientes de acción relevantes.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -118,8 +118,8 @@
     <h2>Fases futuras</h2>
     <div class="future-list">
       <span>Exportar XLSX real</span>
-      <span>Generaci&oacute;n autom&aacute;tica del informe mensual Word</span>
-      <span>IA opcional para redacci&oacute;n</span>
+      <span>Generación automática del informe mensual Word</span>
+      <span>IA opcional para redacción</span>
     </div>
   </section>
 {% endblock %}

@@ -16,7 +16,7 @@
     <div>
       <span>Ultimo intento</span>
       {% if current_sync and current_sync.latest_run and current_sync.latest_run.finished_at %}
-        <strong>{{ current_sync.latest_run.finished_at.strftime('%d/%m/%Y %H:%M UTC') }}</strong>
+        <strong>{{ current_sync.latest_run.finished_at|format_datetime }}</strong>
       {% else %}
         <strong>Sin sincronizaciones registradas</strong>
       {% endif %}
@@ -54,7 +54,7 @@
   <section class="metric-grid mb-4">
     <div class="metric-card"><span>Empresas</span><strong>{{ companies|length }}</strong></div>
     <div class="metric-card"><span>Alertas abiertas</span><strong>{{ total_open_alerts }}</strong></div>
-    <div class="metric-card"><span>Cr&iacute;ticas</span><strong>{{ total_critical_alerts }}</strong></div>
+    <div class="metric-card"><span>Críticas</span><strong>{{ total_critical_alerts }}</strong></div>
     <div class="metric-card"><span>Avisos</span><strong>{{ total_warning_alerts }}</strong></div>
     <div class="metric-card"><span>Informativas</span><strong>{{ total_info_alerts }}</strong></div>
   </section>
@@ -69,8 +69,8 @@
     <h2>Fases futuras</h2>
     <div class="future-list">
       <span>Exportar XLSX real</span>
-      <span>Generaci&oacute;n autom&aacute;tica del informe mensual Word</span>
-      <span>IA opcional para redacci&oacute;n</span>
+      <span>Generación automática del informe mensual Word</span>
+      <span>IA opcional para redacción</span>
     </div>
   </section>
 {% endblock %}
