@@ -23,6 +23,8 @@ Si eres un desarrollador que necesita mantener este código, entender cómo func
 - Dashboard y detalle de empresa desde SQLite cuando hay una sincronizacion previa.
 - Fallback temporal a datos mock si Atera no esta disponible, sin sobrescribir el ultimo estado real sincronizado.
 - Agrupacion visual por empresa, equipo y tipo de alerta.
+- Las alertas `Machine Status Unknown` se conservan en SQLite para auditoria,
+  pero se excluyen del dashboard y del detalle de empresa.
 - Pendientes de accion calculados por criticidad, recurrencia, disponibilidad, parches y reinicios.
 - Exportaciones CSV de alertas, alertas agrupadas, resumen de empresas y sincronizaciones.
 
@@ -75,10 +77,17 @@ CSV disponibles:
 uv run python -m unittest discover -s tests
 ```
 
+## Informes mensuales
+
+Desde `/reports` se puede preparar el informe de cada empresa y mes, elegir las
+incidencias que se incluiran y guardar el trabajo como borrador. Al cerrar el
+mes se congela una copia de los datos seleccionados para que futuras
+sincronizaciones no modifiquen el informe. Una vez cerrado se puede descargar el
+Word generado a partir de `../empresa.mes.202X.docx`.
+
 ## Fases futuras
 
 - Exportacion XLSX real.
-- Preparador e informe mensual Word.
 - IA opcional para redaccion.
 - Autenticacion.
 - PostgreSQL.

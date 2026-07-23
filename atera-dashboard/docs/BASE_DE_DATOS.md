@@ -78,6 +78,28 @@ Almacena el historial de las sincronizaciones ejecutadas. Es un log para saber q
 *   `customers_count`, `devices_count`, `alerts_count`: Métricas de la cantidad de registros procesados.
 *   `error_message`: Si `success` es `False`, contiene la traza o mensaje del error.
 
+### 7. Modelo `MonthlyReportModel` (`monthly_reports`)
+
+Guarda un unico borrador por empresa, ano y mes. Conserva los campos manuales
+del informe comun: tecnico responsable, visitas y actuaciones, observaciones y
+conclusiones. Los indicadores automaticos no se duplican en esta tabla; se
+calculan desde las alertas, parches y fotografias diarias del periodo.
+
+### 8. Modelo `MonthlyReportContentModel` (`monthly_report_contents`)
+
+Complementa al informe mensual con la seleccion realizada por el tecnico y el
+contenido congelado al cerrar el mes.
+
+* `report_id`: relacion uno a uno con `monthly_reports`.
+* `selection_json`: identificadores de alertas, parches y equipos elegidos
+  mientras el informe sigue en borrador.
+* `frozen_data_json`: copia completa de los datos seleccionados y de los campos
+  manuales en el momento del cierre.
+* `closed_at`: fecha y hora del cierre.
+
+Un informe cerrado se lee siempre desde `frozen_data_json`. Las sincronizaciones
+posteriores pueden actualizar el historico general, pero no cambian ese informe.
+
 ## Consideraciones Adicionales
 
 *   **Zonas horarias**: Todos los campos de fecha y hora (`DateTime`) utilizan la zona horaria UTC (`timezone=True`) y se inicializan con `datetime.now(UTC)`.

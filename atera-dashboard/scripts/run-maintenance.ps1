@@ -6,11 +6,11 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $projectRoot
 
-& uv run python -m app.cli sync
+& (Join-Path $PSScriptRoot "run-sync.ps1")
 $syncExitCode = $LASTEXITCODE
 
 if (-not $SkipBackup) {
-    & uv run python -m app.cli backup
+    & (Join-Path $PSScriptRoot "run-backup.ps1")
     $backupExitCode = $LASTEXITCODE
 } else {
     $backupExitCode = 0

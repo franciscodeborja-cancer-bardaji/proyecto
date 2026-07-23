@@ -1,21 +1,30 @@
 param(
-    [string]$TaskName = "Atera Dashboard - Mantenimiento diario",
-    [string]$Time = "07:30"
+    [string]$SyncTaskName = "Atera Dashboard - Sincronizacion cada 2 horas",
+    [string]$BackupTaskName = "Atera Dashboard - Copia diaria",
+    [string]$BackupTime = "07:30"
 )
 
 $ErrorActionPreference = "Stop"
 try {
-    $runAt = [datetime]::Today.Add([timespan]::Parse($Time))
+    $backupAt = [datetime]::Today.Add([timespan]::Parse($BackupTime))
 } catch {
-    throw "Time debe tener formato HH:mm, por ejemplo 07:30."
+    throw "BackupTime debe tener formato HH:mm, por ejemplo 07:30."
 }
 
-$scriptPath = Join-Path $PSScriptRoot "run-maintenance.ps1"
-$arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`""
-$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arguments
-$trigger = New-ScheduledTaskTrigger -Daily -At $runAt
+$syncScriptPath = Join-Path $PSScriptRoot "run-sync.ps1"
+$backupScriptPath = Join-Path $PSScriptRoot "run-backup.ps1"
+$syncArguments = "-NoProfile -ExecutionPolicy Bypass -File `"$syncScriptPath`""
+$backupArguments = "-NoProfile -ExecutionPolicy Bypass -File `"$backupScriptPath`""
+$syncAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $syncArguments
+$backupAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $backupArguments
+$syncTriggers = 0..11 | ForEach-Object {
+    New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.AddHours($_ * 2))
+}
+$backupTrigger = New-ScheduledTaskTrigger -Daily -At $backupAt
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-Write-Output "Tarea registrada: $TaskName a las $($runAt.ToString('HH:mm'))."
+Register-ScheduledTask -TaskName $SyncTaskName -Action $syncAction -Trigger $syncTriggers -Principal $principal -Settings $settings -Force | Out-Null
+Register-ScheduledTask -TaskName $BackupTaskName -Action $backupAction -Trigger $backupTrigger -Principal $principal -Settings $settings -Force | Out-Null
+Write-Output "Tarea registrada: $SyncTaskName (00:00, 02:00, ..., 22:00)."
+Write-Output "Tarea registrada: $BackupTaskName a las $($backupAt.ToString('HH:mm'))."

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     backup_dir: str = Field(default="data/backups", alias="BACKUP_DIR")
     backup_retention_days: int = Field(default=30, alias="BACKUP_RETENTION_DAYS")
     sync_stale_after_minutes: int = Field(default=180, alias="SYNC_STALE_AFTER_MINUTES")
+    monthly_report_template: str = Field(
+        default=str(PROJECT_ROOT.parent / "empresa.mes.202X.docx"),
+        alias="MONTHLY_REPORT_TEMPLATE",
+    )
+    monthly_reports_dir: str = Field(default="data/reports", alias="MONTHLY_REPORTS_DIR")
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
@@ -39,6 +44,16 @@ class Settings(BaseSettings):
             for customer_id in self.atera_customer_ids.split(",")
             if customer_id.strip()
         }
+
+    @property
+    def monthly_report_template_path(self) -> Path:
+        path = Path(self.monthly_report_template)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def monthly_reports_path(self) -> Path:
+        path = Path(self.monthly_reports_dir)
+        return path if path.is_absolute() else PROJECT_ROOT / path
 
 
 @lru_cache

@@ -35,7 +35,6 @@ async def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResp
             "warning": data.warning,
             "total_open_alerts": sum(company.open_alerts for company in data.companies),
             "total_critical_alerts": sum(company.critical_alerts for company in data.companies),
-            "total_warning_alerts": sum(company.high_alerts + company.medium_alerts for company in data.companies),
             "total_info_alerts": sum(company.low_alerts for company in data.companies),
             "notice": notice,
             "sync_status": sync_status,

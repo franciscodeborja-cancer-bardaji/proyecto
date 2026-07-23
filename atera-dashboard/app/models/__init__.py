@@ -128,6 +128,42 @@ class SyncRunModel(Base):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class MonthlyReportModel(Base):
+    __tablename__ = "monthly_reports"
+    __table_args__ = (
+        UniqueConstraint("company_id", "report_year", "report_month", name="uq_monthly_report_company_period"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), index=True, nullable=False)
+    report_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    report_month: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    prepared_by: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    visits: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    observations: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    conclusions: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class MonthlyReportContentModel(Base):
+    __tablename__ = "monthly_report_contents"
+
+    report_id: Mapped[int] = mapped_column(
+        ForeignKey("monthly_reports.id", ondelete="CASCADE"), primary_key=True
+    )
+    selection_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    frozen_data_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
 Index("ix_alerts_company_device_type", AlertModel.company_id, AlertModel.device_name, AlertModel.alert_type)
 Index(
     "ix_device_snapshots_company_date",

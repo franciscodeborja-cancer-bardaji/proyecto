@@ -1,8 +1,13 @@
 import asyncio
+import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+import zipfile
 
+from docx import Document
+from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
@@ -11,7 +16,15 @@ import app.models  # noqa: F401
 from app.config import Settings
 from app.db import Base
 from app.main import app
-from app.models import AlertModel, DeviceDailySnapshotModel, DevicePatchModel, SyncRunModel
+from app.models import (
+    AlertModel,
+    CompanyModel,
+    DeviceDailySnapshotModel,
+    DeviceModel,
+    DevicePatchModel,
+    MonthlyReportModel,
+    SyncRunModel,
+)
 from app.routes.exports import (
     export_alerts,
     export_companies_summary,
@@ -20,9 +33,20 @@ from app.routes.exports import (
 )
 from app.schemas import DevicePatch
 from app.services.alert_grouping import group_alerts
+from app.services.dashboard_data import get_dashboard_data as get_stored_dashboard_data
 from app.services.mock_data import get_mock_dashboard_data
+from app.services.monthly_report_docx import generate_monthly_report_docx
+from app.services.monthly_reports import (
+    MonthlyReportData,
+    ReportClosedError,
+    ReportSelection,
+    build_monthly_report_data,
+    close_monthly_report,
+    get_frozen_report_data,
+    save_monthly_report,
+)
 from app.services.scoring import calculate_priority_score
-from app.services.sync_service import make_alert_id, make_patch_id, sync_current_data
+from app.services.sync_service import SyncResult, make_alert_id, make_patch_id, sync_current_data
 from app.services.sync_status import get_sync_status
 
 
@@ -62,6 +86,25 @@ class Phase3Tests(unittest.TestCase):
         self.assertTrue(second.success)
         self.assertEqual(first_count, first.alerts_count)
         self.assertEqual(second_count, first_count)
+
+    def test_machine_status_unknown_is_stored_but_hidden_from_dashboard(self) -> None:
+        snapshot = get_mock_dashboard_data()
+        snapshot.source = "atera"
+        hidden_alert = snapshot.alerts[0]
+        hidden_alert.title = "Machine Status Unknown"
+        hidden_alert.alert_type = "Disponibilidad"
+        hidden_alert.severity = "low"
+
+        with self.Session() as db:
+            with patch("app.services.sync_service.get_provider_data", return_value=snapshot):
+                asyncio.run(sync_current_data(db, Settings(USE_MOCK_DATA=False)))
+            stored_count = db.scalar(select(func.count()).select_from(AlertModel))
+            dashboard_data = get_stored_dashboard_data(db)
+
+        self.assertEqual(stored_count, len(snapshot.alerts))
+        self.assertIsNotNone(dashboard_data)
+        self.assertEqual(len(dashboard_data.alerts), len(snapshot.alerts) - 1)
+        self.assertNotIn("machine status unknown", {alert.title.casefold() for alert in dashboard_data.alerts})
 
     def test_real_sync_keeps_one_device_snapshot_per_day(self) -> None:
         snapshot = get_mock_dashboard_data()
@@ -279,6 +322,234 @@ class Phase3Tests(unittest.TestCase):
             response = client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Estado de sincronizacion", response.text)
+
+    def test_manual_sync_route_redirects_after_success(self) -> None:
+        result = SyncResult(
+            customers_count=9,
+            devices_count=178,
+            alerts_count=3,
+            source="atera",
+            success=True,
+        )
+        with patch(
+            "app.routes.dashboard.sync_current_data",
+            new_callable=AsyncMock,
+            return_value=result,
+        ):
+            with TestClient(app) as client:
+                response = client.post("/sync", follow_redirects=False)
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/?sync=ok")
+
+    def test_monthly_report_autofill_uses_period_data_and_hides_unknown_machine(self) -> None:
+        observed_at = datetime(2026, 7, 12, 10, 0)
+        company = CompanyModel(id="report-company", name="Empresa informe")
+        device = DeviceModel(
+            id="report-device",
+            company_id=company.id,
+            name="PC-INFORME",
+            status="offline",
+        )
+        visible_alert = AlertModel(
+            id="report-alert",
+            company_id=company.id,
+            company_name=company.name,
+            device_id=device.id,
+            device_name=device.name,
+            alert_type="Rendimiento",
+            title="CPU usage high",
+            severity="high",
+            status="resolved",
+            created_at_atera=datetime(2026, 6, 30, 10, 0),
+            first_seen_at=observed_at,
+            last_seen_at=observed_at,
+        )
+        hidden_alert = AlertModel(
+            id="hidden-report-alert",
+            company_id=company.id,
+            company_name=company.name,
+            device_id=device.id,
+            device_name=device.name,
+            alert_type="Disponibilidad",
+            title="Machine Status Unknown",
+            severity="low",
+            status="resolved",
+            created_at_atera=observed_at,
+            first_seen_at=observed_at,
+            last_seen_at=observed_at,
+        )
+        snapshot = DeviceDailySnapshotModel(
+            company_id=company.id,
+            device_id=device.id,
+            device_name=device.name,
+            snapshot_date=observed_at.date(),
+            captured_at=observed_at,
+            status="offline",
+            last_seen=observed_at - timedelta(days=10),
+            pending_patches=1,
+            os="Microsoft Windows 10 Pro",
+            os_version="22H2",
+        )
+        patch_item = DevicePatchModel(
+            id="report-patch",
+            company_id=company.id,
+            device_id=device.id,
+            device_name=device.name,
+            name="Actualización de seguridad",
+            kb_id="KB1234567",
+            patch_class="Security Updates",
+            provider_status="Available",
+            is_active=True,
+            first_seen_at=observed_at,
+            last_seen_at=observed_at,
+        )
+        with self.Session() as db:
+            db.add_all([company, device, visible_alert, hidden_alert, snapshot, patch_item])
+            db.commit()
+            data = build_monthly_report_data(db, company.id, 2026, 7)
+
+        self.assertEqual(len(data.alerts), 1)
+        self.assertEqual(data.alerts_by_severity["high"], 1)
+        self.assertEqual(len(data.patches), 1)
+        self.assertEqual(len(data.offline_devices), 1)
+        self.assertEqual(len(data.legacy_devices), 1)
+        self.assertEqual(data.affected_devices, 1)
+
+    def test_monthly_report_manual_fields_are_updated_without_duplicate(self) -> None:
+        company = CompanyModel(id="draft-company", name="Empresa borrador")
+        with self.Session() as db:
+            db.add(company)
+            db.commit()
+            first = save_monthly_report(
+                db,
+                company.id,
+                2026,
+                7,
+                prepared_by="Técnico",
+                visits="Visita inicial",
+                observations="Observación inicial",
+                conclusions="Conclusión inicial",
+            )
+            first_id = first.id
+            second = save_monthly_report(
+                db,
+                company.id,
+                2026,
+                7,
+                prepared_by="Técnico",
+                visits="Visita actualizada",
+                observations="Observación actualizada",
+                conclusions="Conclusión actualizada",
+            )
+            count = db.scalar(select(func.count()).select_from(MonthlyReportModel))
+
+        self.assertEqual(second.id, first_id)
+        self.assertEqual(count, 1)
+        self.assertEqual(second.visits, "Visita actualizada")
+
+    def test_closing_monthly_report_freezes_selection_and_blocks_edits(self) -> None:
+        company = CompanyModel(id="closed-company", name="Empresa cerrada")
+        alert = AlertModel(
+            id="selected-alert",
+            company_id=company.id,
+            company_name=company.name,
+            device_name="PC-01",
+            alert_type="Rendimiento",
+            title="CPU elevada",
+            severity="high",
+            status="resolved",
+            first_seen_at=datetime(2026, 7, 10, 10, 0),
+            last_seen_at=datetime(2026, 7, 10, 10, 0),
+        )
+        data = MonthlyReportData(
+            year=2026,
+            month=7,
+            period_label="Julio de 2026",
+            alerts=[alert],
+            total_devices=1,
+            snapshot_days=1,
+            expected_snapshot_days=23,
+        )
+        selection = ReportSelection(alert_ids={alert.id})
+        with self.Session() as db:
+            db.add(company)
+            db.commit()
+            report = save_monthly_report(
+                db,
+                company.id,
+                2026,
+                7,
+                prepared_by="Técnico",
+                visits="Visita",
+                observations="Observación",
+                conclusions="Conclusión",
+                selection=selection,
+            )
+            close_monthly_report(db, report, company.name, data, selection)
+            frozen = get_frozen_report_data(db, report)
+            with self.assertRaises(ReportClosedError):
+                save_monthly_report(
+                    db,
+                    company.id,
+                    2026,
+                    7,
+                    prepared_by="Otro",
+                    visits="Cambio",
+                    observations="Cambio",
+                    conclusions="Cambio",
+                    selection=ReportSelection(),
+                )
+
+        self.assertEqual(report.status, "closed")
+        self.assertEqual([item["id"] for item in frozen["alerts"]], [alert.id])
+        self.assertEqual(frozen["conclusions"], "Conclusión")
+
+    def test_word_report_uses_template_and_frozen_content(self) -> None:
+        template_path = Path(__file__).resolve().parents[2] / "empresa.mes.202X.docx"
+        frozen = {
+            "company_id": "word-company",
+            "company_name": "Empresa Word",
+            "year": 2026,
+            "month": 7,
+            "period_label": "Julio de 2026",
+            "prepared_by": "Técnico",
+            "visits": "Visita registrada",
+            "observations": "Observación registrada",
+            "conclusions": "Conclusión registrada",
+            "alerts": [
+                {
+                    "device_name": "PC-01",
+                    "title": "CPU elevada",
+                    "status": "resolved",
+                    "alert_type": "Rendimiento",
+                    "severity": "high",
+                }
+            ],
+            "offline_devices": [],
+            "patches": [],
+            "reboot_devices": [],
+            "legacy_devices": [],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            output = generate_monthly_report_docx(frozen, template_path, Path(directory))
+            document = Document(output)
+            with zipfile.ZipFile(output) as package:
+                document_xml = package.read("word/document.xml").decode("utf-8")
+
+        self.assertTrue(output.name.endswith(".07.2026.docx"))
+        self.assertEqual(len(document.sections), 2)
+        self.assertTrue(document.settings.odd_and_even_pages_header_footer)
+        header_references = document.sections[-1]._sectPr.findall(qn("w:headerReference"))
+        self.assertEqual(
+            {reference.get(qn("w:type")) for reference in header_references},
+            {"default", "even", "first"},
+        )
+        self.assertEqual(len({reference.get(qn("r:id")) for reference in header_references}), 1)
+        self.assertIn("Empresa Word", document_xml)
+        self.assertIn("Observaciones y conclusiones", document_xml)
+        self.assertNotIn("Revisión de Antivirus", document_xml)
+        self.assertEqual(document.tables[0].rows[1].cells[0].text, "PC-01")
 
 
 if __name__ == "__main__":

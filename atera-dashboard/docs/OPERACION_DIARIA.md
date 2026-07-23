@@ -19,15 +19,20 @@ uv run python -m app.cli sync
 uv run python -m app.cli backup
 ```
 
-4. Registra la tarea diaria. Solo se ejecutara mientras el usuario de Windows tenga sesion iniciada:
+4. Registra la sincronizacion cada dos horas y la copia diaria. Solo se
+   ejecutaran mientras el usuario de Windows tenga sesion iniciada:
 
 ```powershell
-.\scripts\install-maintenance-task.ps1 -Time "07:30"
+.\scripts\install-maintenance-task.ps1 -BackupTime "07:30"
 ```
 
-La tarea ejecuta la sincronizacion y, incluso si esta falla, conserva una copia de la base
-existente. Las copias de mas de 30 dias se eliminan automaticamente. Cambia `BACKUP_DIR`,
+La primera tarea sincroniza a las horas pares (00:00, 02:00, ..., 22:00). La
+segunda crea una copia diaria independiente a la hora indicada. Las copias de
+mas de 30 dias se eliminan automaticamente. Cambia `BACKUP_DIR`,
 `BACKUP_RETENTION_DAYS` o `SYNC_STALE_AFTER_MINUTES` en `.env` si hace falta.
+
+La sincronizacion manual sigue disponible desde el boton `Sincronizar ahora` y
+desde consola con `uv run python -m app.cli sync`.
 
 ## Comprobacion diaria
 

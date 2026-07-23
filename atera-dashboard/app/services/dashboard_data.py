@@ -17,7 +17,7 @@ def get_dashboard_data(db: Session) -> DashboardData | None:
     device_rows = list(db.scalars(select(DeviceModel)).all())
     alert_rows = list(db.scalars(select(AlertModel)).all())
     devices = [_to_device(row) for row in device_rows]
-    alerts = [_to_alert(row) for row in alert_rows]
+    alerts = [_to_alert(row) for row in alert_rows if _is_visible_alert(row)]
     now = datetime.now(UTC)
     companies = _build_companies(companies_rows, devices, alerts, now)
     return DashboardData(
@@ -73,6 +73,11 @@ def _to_alert(row: AlertModel) -> Alert:
         last_seen_at=datetime_to_iso(row.last_seen_at),
         raw={},
     )
+
+
+def _is_visible_alert(row: AlertModel) -> bool:
+    """Keep noisy availability probes in history but out of dashboard views."""
+    return row.title.strip().casefold() != "machine status unknown"
 
 
 def _build_companies(
