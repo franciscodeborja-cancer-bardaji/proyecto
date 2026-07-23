@@ -41,6 +41,7 @@ class ReportClosedError(ValueError):
 class ReportSelection:
     alert_ids: set[str] = field(default_factory=set)
     patch_ids: set[str] = field(default_factory=set)
+    applied_patch_ids: set[str] = field(default_factory=set)
     offline_device_ids: set[str] = field(default_factory=set)
     legacy_device_ids: set[str] = field(default_factory=set)
     reboot_device_ids: set[str] = field(default_factory=set)
@@ -49,6 +50,7 @@ class ReportSelection:
         return {
             "alert_ids": sorted(self.alert_ids),
             "patch_ids": sorted(self.patch_ids),
+            "applied_patch_ids": sorted(self.applied_patch_ids),
             "offline_device_ids": sorted(self.offline_device_ids),
             "legacy_device_ids": sorted(self.legacy_device_ids),
             "reboot_device_ids": sorted(self.reboot_device_ids),
@@ -60,6 +62,7 @@ class ReportSelection:
         return cls(
             alert_ids=set(source.get("alert_ids", [])),
             patch_ids=set(source.get("patch_ids", [])),
+            applied_patch_ids=set(source.get("applied_patch_ids", [])),
             offline_device_ids=set(source.get("offline_device_ids", [])),
             legacy_device_ids=set(source.get("legacy_device_ids", [])),
             reboot_device_ids=set(source.get("reboot_device_ids", [])),
@@ -73,6 +76,8 @@ class MonthlyReportData:
     period_label: str
     alerts: list = field(default_factory=list)
     patches: list = field(default_factory=list)
+    available_patches: list = field(default_factory=list)
+    applied_patch_candidates: list = field(default_factory=list)
     offline_devices: list = field(default_factory=list)
     legacy_devices: list = field(default_factory=list)
     reboot_devices: list = field(default_factory=list)
@@ -118,9 +123,14 @@ def get_report_selection(
 
 
 def default_report_selection(data: MonthlyReportData) -> ReportSelection:
+    available_patches = data.available_patches or [
+        item for item in data.patches if getattr(item, "is_active", True)
+    ]
     return ReportSelection(
         alert_ids={item.id for item in data.alerts},
-        patch_ids={item.id for item in data.patches},
+        # Los parches que dejaron de aparecer requieren confirmacion manual
+        # antes de presentarlos como aplicados por el tecnico.
+        patch_ids={item.id for item in available_patches},
         offline_device_ids={item.device_id for item in data.offline_devices},
         legacy_device_ids={item.device_id for item in data.legacy_devices},
         reboot_device_ids={item.device_id for item in data.reboot_devices},
@@ -184,14 +194,37 @@ def close_monthly_report(
     return frozen
 
 
+def reopen_monthly_report(db: Session, report: MonthlyReportModel) -> MonthlyReportModel:
+    if report.status != "closed":
+        raise ValueError("El informe ya esta abierto")
+    content = get_report_content(db, report)
+    if content is not None:
+        content.frozen_data_json = None
+        content.closed_at = None
+    report.status = "draft"
+    db.commit()
+    db.refresh(report)
+    return report
+
+
 def get_frozen_report_data(db: Session, report: MonthlyReportModel) -> dict | None:
     content = get_report_content(db, report)
     if not content or not content.frozen_data_json:
         return None
     try:
-        return json.loads(content.frozen_data_json)
+        frozen = json.loads(content.frozen_data_json)
     except (TypeError, ValueError):
         return None
+    patches = frozen.get("patches", [])
+    frozen.setdefault(
+        "available_patches",
+        [item for item in patches if item.get("report_status") != "applied"],
+    )
+    frozen.setdefault(
+        "applied_patches",
+        [item for item in patches if item.get("report_status") == "applied"],
+    )
+    return frozen
 
 
 def build_monthly_report_data(db: Session, company_id: str, year: int, month: int) -> MonthlyReportData:
@@ -268,6 +301,14 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
     for patch in patches:
         label = patch.provider_status or "unknown"
         patch_counts[label] = patch_counts.get(label, 0) + 1
+    available_patches = [item for item in patches if item.is_active]
+    applied_patch_candidates = [
+        item
+        for item in patches
+        if not item.is_active
+        and item.no_longer_reported_at is not None
+        and start_utc <= item.no_longer_reported_at < end_utc
+    ]
 
     sort_name = lambda item: item.device_name.casefold()
     return MonthlyReportData(
@@ -276,6 +317,8 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
         period_label=f"{MONTH_NAMES_ES[month].capitalize()} de {year}",
         alerts=alerts,
         patches=patches,
+        available_patches=available_patches,
+        applied_patch_candidates=applied_patch_candidates,
         offline_devices=sorted(offline_devices, key=sort_name),
         legacy_devices=sorted(legacy_devices, key=sort_name),
         reboot_devices=sorted(reboot_devices, key=sort_name),
@@ -296,7 +339,14 @@ def _freeze_data(
     selection: ReportSelection,
 ) -> dict:
     alerts = [_alert_to_dict(item) for item in data.alerts if item.id in selection.alert_ids]
-    patches = [_patch_to_dict(item) for item in data.patches if item.id in selection.patch_ids]
+    patches = []
+    for item in data.patches:
+        if item.is_active and item.id in selection.patch_ids:
+            patches.append(_patch_to_dict(item, report_status="available"))
+        elif not item.is_active and item.id in selection.applied_patch_ids:
+            patches.append(_patch_to_dict(item, report_status="applied"))
+    available_patches = [item for item in patches if item["report_status"] == "available"]
+    applied_patches = [item for item in patches if item["report_status"] == "applied"]
     offline = [
         _device_to_dict(item) for item in data.offline_devices if item.device_id in selection.offline_device_ids
     ]
@@ -327,6 +377,8 @@ def _freeze_data(
         "conclusions": report.conclusions,
         "alerts": alerts,
         "patches": patches,
+        "available_patches": available_patches,
+        "applied_patches": applied_patches,
         "offline_devices": offline,
         "legacy_devices": legacy,
         "reboot_devices": reboots,
@@ -354,7 +406,7 @@ def _alert_to_dict(item: AlertModel) -> dict:
     }
 
 
-def _patch_to_dict(item: DevicePatchModel) -> dict:
+def _patch_to_dict(item: DevicePatchModel, *, report_status: str) -> dict:
     return {
         "id": item.id,
         "device_id": item.device_id,
@@ -363,8 +415,11 @@ def _patch_to_dict(item: DevicePatchModel) -> dict:
         "kb_id": item.kb_id,
         "patch_class": item.patch_class,
         "provider_status": item.provider_status,
+        "report_status": report_status,
+        "is_active": item.is_active,
         "first_seen_at": _iso(item.first_seen_at),
         "last_seen_at": _iso(item.last_seen_at),
+        "no_longer_reported_at": _iso(item.no_longer_reported_at),
     }
 
 

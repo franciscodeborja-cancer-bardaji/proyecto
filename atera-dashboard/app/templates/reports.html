@@ -43,21 +43,25 @@
         <span class="status-badge status-{{ 'correcto' if is_closed else 'atencion' }}">{{ 'Cerrado' if is_closed else 'Borrador' }}</span>
         {% if is_closed %}
           <a class="btn btn-primary" href="/reports/{{ selected_company.id }}/{{ selected_year }}/{{ selected_month }}/word">Descargar Word</a>
+          <form method="post" action="/reports/{{ selected_company.id }}/{{ selected_year }}/{{ selected_month }}" class="d-inline">
+            <button class="btn btn-outline-primary" type="submit" name="action" value="reopen" onclick="return confirm('El informe volverá a usar los datos actuales. El Word que ya hayas descargado no cambiará. ¿Reabrir?')">Reabrir y actualizar</button>
+          </form>
         {% endif %}
       </div>
     </section>
 
     {% if is_closed %}
-      <div class="alert alert-success">Este informe está cerrado. La información mostrada pertenece a la instantánea guardada y ya no cambia con las sincronizaciones.</div>
+      <div class="alert alert-success">Esta versión está cerrada y no cambia con las sincronizaciones. Puedes descargarla o reabrir el informe para incorporar datos nuevos y cerrar otra versión del mismo mes.</div>
     {% else %}
-      <div class="alert alert-info">Marca únicamente las incidencias que deben aparecer. Guardar conserva la selección; cerrar congela definitivamente los datos y habilita el Word.</div>
+      <div class="alert alert-info">Marca únicamente las incidencias que deben aparecer. Guardar conserva la selección; cerrar bloquea esta versión y habilita el Word. Después podrás reabrirla si necesitas actualizarla.</div>
     {% endif %}
 
     <section class="report-metrics mb-4">
       <div><span>Equipos</span><strong>{{ report_data.total_devices }}</strong></div>
       <div><span>Alertas</span><strong>{{ report_data.alerts|length }}</strong></div>
       <div><span>Equipos afectados</span><strong>{{ report_data.affected_devices }}</strong></div>
-      <div><span>Parches</span><strong>{{ report_data.patches|length }}</strong></div>
+      <div><span>Parches disponibles</span><strong>{{ report_data.available_patches|length }}</strong></div>
+      <div><span>Aplicados</span><strong>{{ report_data.applied_patches|length if is_closed else report_data.applied_patch_candidates|length }}</strong></div>
       <div><span>Reinicios</span><strong>{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}</strong></div>
       <div><span>Desconectados</span><strong>{{ report_data.offline_devices|length }}</strong></div>
       <div><span>Sistemas antiguos</span><strong>{{ report_data.legacy_devices|length }}</strong></div>
@@ -90,19 +94,34 @@
           </div>
         </section>
 
-        <section class="report-section">
+        <section class="report-section report-section-wide">
           <div class="report-section-heading">
-            <h3>Parches observados</h3>
+            <h3>Actualizaciones y parches</h3>
             {% if not is_closed %}<span>Seleccionables</span>{% endif %}
           </div>
-          <p class="report-summary">{% for status, count in report_data.patches_by_status.items() %}{{ status }}: {{ count }}{% if not loop.last %} · {% endif %}{% else %}Sin parches{% endfor %}</p>
+          <h4 class="report-subheading">Disponibles</h4>
+          <p class="report-summary">Actualizaciones que siguen disponibles al cerrar el informe.</p>
           <div class="report-list">
-            {% for patch in report_data.patches %}
+            {% for patch in report_data.available_patches %}
               <label class="selectable-report-item">
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_patch_ids" value="{{ patch.id }}" {% if patch.id in selection.patch_ids %}checked{% endif %}>{% endif %}
                 <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }} · {{ patch.provider_status }}</small></span>
               </label>
-            {% else %}<p class="empty-state">Sin parches seleccionados.</p>{% endfor %}
+            {% else %}<p class="empty-state">Sin actualizaciones disponibles seleccionadas.</p>{% endfor %}
+          </div>
+
+          <h4 class="report-subheading mt-4">Aplicadas durante el mes</h4>
+          {% if not is_closed %}
+            <p class="report-summary">Atera sólo confirma que dejaron de aparecer entre las disponibles. Marca una únicamente cuando puedas confirmar que fue aplicada por un técnico.</p>
+          {% endif %}
+          <div class="report-list">
+            {% set applied_items = report_data.applied_patches if is_closed else report_data.applied_patch_candidates %}
+            {% for patch in applied_items %}
+              <label class="selectable-report-item">
+                {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_applied_patch_ids" value="{{ patch.id }}" {% if patch.id in selection.applied_patch_ids %}checked{% endif %}>{% endif %}
+                <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }}{% if patch.no_longer_reported_at %} · Dejó de aparecer: {{ patch.no_longer_reported_at|format_datetime }}{% endif %}</small></span>
+              </label>
+            {% else %}<p class="empty-state">Sin actualizaciones aplicadas confirmadas.</p>{% endfor %}
           </div>
         </section>
 
@@ -171,7 +190,7 @@
           </div>
           <div class="report-save-actions">
             <button class="btn btn-outline-primary" type="submit" name="action" value="save">Guardar borrador</button>
-            <button class="btn btn-danger" type="submit" name="action" value="close" onclick="return confirm('Al cerrar el mes, los datos y la selección quedarán bloqueados. ¿Continuar?')">Cerrar mes y congelar datos</button>
+            <button class="btn btn-danger" type="submit" name="action" value="close" onclick="return confirm('Esta versión quedará bloqueada hasta que decidas reabrirla. ¿Continuar?')">Cerrar versión y habilitar Word</button>
           </div>
         {% endif %}
       </section>

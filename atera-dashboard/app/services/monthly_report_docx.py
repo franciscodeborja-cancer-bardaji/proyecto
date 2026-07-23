@@ -1,5 +1,5 @@
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 import re
@@ -7,6 +7,7 @@ import unicodedata
 
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -68,17 +69,25 @@ def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: 
     )
 
     observations_heading = _find_paragraph(document, "Observaciones y conclusiones")
+    report_date_anchor = _insert_paragraph_after(
+        observations_heading,
+        f"Fecha del informe: {_format_date(frozen.get('closed_at'))}",
+    )
     observations = str(frozen.get("observations") or "Sin observaciones adicionales.")
-    observations_anchor = _insert_paragraph_after(observations_heading, observations)
+    observations_anchor = _insert_paragraph_after(report_date_anchor, observations)
     if frozen.get("conclusions"):
         _insert_paragraph_after(observations_anchor, str(frozen["conclusions"]))
 
     visits_heading = _find_paragraph(document, "Visitas realizadas a las instalaciones del cliente")
     visits = str(frozen.get("visits") or "No se han registrado visitas durante el periodo.")
-    visits_anchor = _insert_paragraph_after(visits_heading, visits)
+    _insert_paragraph_after(visits_heading, visits)
     if frozen.get("prepared_by"):
-        _insert_paragraph_after(visits_anchor, f"Técnico responsable: {frozen['prepared_by']}")
+        _insert_signature_before(
+            _find_paragraph(document, "Dpto. Ciberseguridad"),
+            str(frozen["prepared_by"]),
+        )
 
+    _remove_empty_body_paragraphs(document)
     _enable_field_updates(document)
     document.core_properties.title = f"Informe mensual de seguridad - {company_name}"
     document.core_properties.subject = str(frozen["period_label"])
@@ -149,7 +158,7 @@ def _fill_patch_table(table, patches: list[dict]) -> None:
         (
             item["device_name"],
             f"{item.get('kb_id') or 'Sin KB'} - {item['name']}",
-            item.get("provider_status") or "Sin estado",
+            _patch_report_status(item),
         )
         for item in patches
     ]
@@ -177,6 +186,30 @@ def _add_table_row(table, values) -> None:
             paragraph.paragraph_format.space_after = Pt(0)
             for run in paragraph.runs:
                 run.font.size = Pt(8.5)
+
+
+def _insert_signature_before(paragraph: Paragraph, prepared_by: str) -> Paragraph:
+    element = OxmlElement("w:p")
+    paragraph._p.addprevious(element)
+    inserted = Paragraph(element, paragraph._parent)
+    inserted.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    inserted.paragraph_format.keep_with_next = True
+    inserted.paragraph_format.space_after = Pt(2)
+    run = inserted.add_run(f"{prepared_by} · Técnico responsable")
+    run.bold = True
+    run.font.size = Pt(12)
+    return inserted
+
+
+def _remove_empty_body_paragraphs(document: Document) -> None:
+    for paragraph in list(document.paragraphs[2:]):
+        if paragraph.text.strip():
+            continue
+        if paragraph._p.xpath(".//w:drawing | .//w:pict | .//w:txbxContent"):
+            continue
+        if paragraph._p.xpath("./w:pPr/w:sectPr | .//w:bookmarkStart"):
+            continue
+        paragraph._element.getparent().remove(paragraph._element)
 
 
 def _fill_cover(document: Document, company_name: str, period_label: str) -> None:
@@ -295,7 +328,8 @@ def _executive_summary(frozen: dict) -> str:
     return (
         f"El presente informe recoge la situación observada durante {frozen['period_label']} para "
         f"{frozen['company_name']}. Se incluyen {len(frozen.get('alerts', []))} alertas, "
-        f"{len(frozen.get('patches', []))} parches o actualizaciones, "
+        f"{len(frozen.get('available_patches', []))} actualizaciones disponibles, "
+        f"{len(frozen.get('applied_patches', []))} aplicadas durante el mes, "
         f"{len(frozen.get('offline_devices', []))} equipos desconectados, "
         f"{len(frozen.get('reboot_devices', []))} reinicios pendientes y "
         f"{len(frozen.get('legacy_devices', []))} sistemas antiguos seleccionados por el técnico."
@@ -326,6 +360,29 @@ def _format_datetime(value: str | None) -> str:
     except ValueError:
         return value
     return parsed.strftime("%d/%m/%Y %H:%M")
+
+
+def _format_date(value: str | None) -> str:
+    if not value:
+        return "N/D"
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    madrid_offset = 2 if 4 <= parsed.month <= 10 else 1
+    parsed = parsed.astimezone(timezone(timedelta(hours=madrid_offset)))
+    return parsed.strftime("%d/%m/%Y")
+
+
+def _patch_report_status(item: dict) -> str:
+    if item.get("report_status") == "applied":
+        applied_at = _format_date(item.get("no_longer_reported_at"))
+        return f"Aplicada ({applied_at})" if applied_at != "N/D" else "Aplicada"
+    if item.get("report_status") == "available":
+        return "Disponible"
+    return item.get("provider_status") or "Sin estado"
 
 
 def _safe_filename(value: str) -> str:

@@ -82,8 +82,15 @@ uv run python -m unittest discover -s tests
 Desde `/reports` se puede preparar el informe de cada empresa y mes, elegir las
 incidencias que se incluiran y guardar el trabajo como borrador. Al cerrar el
 mes se congela una copia de los datos seleccionados para que futuras
-sincronizaciones no modifiquen el informe. Una vez cerrado se puede descargar el
-Word generado a partir de `../empresa.mes.202X.docx`.
+sincronizaciones no modifiquen esa version. Una vez cerrado se puede descargar
+el Word generado a partir de `../empresa.mes.202X.docx`. Si llegan datos nuevos,
+el informe se puede reabrir, actualizar y cerrar de nuevo para generar otra
+version del mismo mes.
+
+Los parches se separan entre disponibles y posibles aplicaciones. Como Atera
+solo informa de que un parche ha dejado de aparecer entre los disponibles, el
+tecnico debe marcarlo expresamente antes de que el informe lo presente como
+aplicado durante el mes.
 
 ## Fases futuras
 

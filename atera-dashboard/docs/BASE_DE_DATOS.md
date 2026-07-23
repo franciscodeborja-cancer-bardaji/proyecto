@@ -98,7 +98,10 @@ contenido congelado al cerrar el mes.
 * `closed_at`: fecha y hora del cierre.
 
 Un informe cerrado se lee siempre desde `frozen_data_json`. Las sincronizaciones
-posteriores pueden actualizar el historico general, pero no cambian ese informe.
+posteriores pueden actualizar el historico general, pero no cambian esa version.
+La accion de reabrir devuelve el informe a borrador y elimina la instantanea
+cerrada para permitir incorporar datos nuevos y cerrar otra version del mismo
+periodo. Los Word descargados previamente no se modifican.
 
 ## Consideraciones Adicionales
 

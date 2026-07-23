@@ -670,6 +670,13 @@ body {
   font-size: 1.05rem;
 }
 
+.report-subheading {
+  margin: 1rem 0 0.25rem;
+  color: var(--navy);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
 .report-summary {
   margin: 8px 0 14px;
   color: var(--muted);

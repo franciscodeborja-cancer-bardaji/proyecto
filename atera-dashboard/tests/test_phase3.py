@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import zipfile
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
@@ -42,7 +43,9 @@ from app.services.monthly_reports import (
     ReportSelection,
     build_monthly_report_data,
     close_monthly_report,
+    default_report_selection,
     get_frozen_report_data,
+    reopen_monthly_report,
     save_monthly_report,
 )
 from app.services.scoring import calculate_priority_score
@@ -404,14 +407,76 @@ class Phase3Tests(unittest.TestCase):
             first_seen_at=observed_at,
             last_seen_at=observed_at,
         )
+        applied_candidate = DevicePatchModel(
+            id="report-applied-patch",
+            company_id=company.id,
+            device_id=device.id,
+            device_name=device.name,
+            name="Actualización acumulativa",
+            kb_id="KB7654321",
+            patch_class="Security Updates",
+            provider_status="Available",
+            is_active=False,
+            first_seen_at=observed_at - timedelta(days=2),
+            last_seen_at=observed_at,
+            no_longer_reported_at=observed_at + timedelta(days=1),
+        )
         with self.Session() as db:
-            db.add_all([company, device, visible_alert, hidden_alert, snapshot, patch_item])
+            db.add_all(
+                [
+                    company,
+                    device,
+                    visible_alert,
+                    hidden_alert,
+                    snapshot,
+                    patch_item,
+                    applied_candidate,
+                ]
+            )
             db.commit()
             data = build_monthly_report_data(db, company.id, 2026, 7)
 
         self.assertEqual(len(data.alerts), 1)
         self.assertEqual(data.alerts_by_severity["high"], 1)
-        self.assertEqual(len(data.patches), 1)
+        self.assertEqual(len(data.patches), 2)
+        self.assertEqual([item.id for item in data.available_patches], ["report-patch"])
+        self.assertEqual(
+            [item.id for item in data.applied_patch_candidates],
+            ["report-applied-patch"],
+        )
+        default_selection = default_report_selection(data)
+        self.assertEqual(default_selection.patch_ids, {"report-patch"})
+        self.assertEqual(default_selection.applied_patch_ids, set())
+        with self.Session() as db:
+            report = save_monthly_report(
+                db,
+                company.id,
+                2026,
+                7,
+                prepared_by="Técnico",
+                visits="",
+                observations="",
+                conclusions="",
+                selection=ReportSelection(
+                    patch_ids={"report-patch"},
+                    applied_patch_ids={"report-applied-patch"},
+                ),
+            )
+            frozen = close_monthly_report(
+                db,
+                report,
+                company.name,
+                data,
+                ReportSelection(
+                    patch_ids={"report-patch"},
+                    applied_patch_ids={"report-applied-patch"},
+                ),
+            )
+        self.assertEqual([item["id"] for item in frozen["available_patches"]], ["report-patch"])
+        self.assertEqual(
+            [item["id"] for item in frozen["applied_patches"]],
+            ["report-applied-patch"],
+        )
         self.assertEqual(len(data.offline_devices), 1)
         self.assertEqual(len(data.legacy_devices), 1)
         self.assertEqual(data.affected_devices, 1)
@@ -505,6 +570,30 @@ class Phase3Tests(unittest.TestCase):
         self.assertEqual([item["id"] for item in frozen["alerts"]], [alert.id])
         self.assertEqual(frozen["conclusions"], "Conclusión")
 
+    def test_closed_monthly_report_can_be_reopened_for_a_new_version(self) -> None:
+        company = CompanyModel(id="reopen-company", name="Empresa reabierta")
+        data = MonthlyReportData(year=2026, month=7, period_label="Julio de 2026")
+        with self.Session() as db:
+            db.add(company)
+            db.commit()
+            report = save_monthly_report(
+                db,
+                company.id,
+                2026,
+                7,
+                prepared_by="Técnico",
+                visits="",
+                observations="",
+                conclusions="",
+                selection=ReportSelection(),
+            )
+            close_monthly_report(db, report, company.name, data, ReportSelection())
+            reopen_monthly_report(db, report)
+            frozen = get_frozen_report_data(db, report)
+
+        self.assertEqual(report.status, "draft")
+        self.assertIsNone(frozen)
+
     def test_word_report_uses_template_and_frozen_content(self) -> None:
         template_path = Path(__file__).resolve().parents[2] / "empresa.mes.202X.docx"
         frozen = {
@@ -513,6 +602,7 @@ class Phase3Tests(unittest.TestCase):
             "year": 2026,
             "month": 7,
             "period_label": "Julio de 2026",
+            "closed_at": "2026-07-23T15:30:00+00:00",
             "prepared_by": "Técnico",
             "visits": "Visita registrada",
             "observations": "Observación registrada",
@@ -527,7 +617,25 @@ class Phase3Tests(unittest.TestCase):
                 }
             ],
             "offline_devices": [],
-            "patches": [],
+            "patches": [
+                {
+                    "device_name": "PC-01",
+                    "kb_id": "KB100",
+                    "name": "Actualización disponible",
+                    "provider_status": "Available",
+                    "report_status": "available",
+                },
+                {
+                    "device_name": "PC-02",
+                    "kb_id": "KB200",
+                    "name": "Actualización aplicada",
+                    "provider_status": "Available",
+                    "report_status": "applied",
+                    "no_longer_reported_at": "2026-07-20T10:00:00+00:00",
+                },
+            ],
+            "available_patches": [{"id": "available"}],
+            "applied_patches": [{"id": "applied"}],
             "reboot_devices": [],
             "legacy_devices": [],
         }
@@ -550,6 +658,14 @@ class Phase3Tests(unittest.TestCase):
         self.assertIn("Observaciones y conclusiones", document_xml)
         self.assertNotIn("Revisión de Antivirus", document_xml)
         self.assertEqual(document.tables[0].rows[1].cells[0].text, "PC-01")
+        self.assertEqual(document.tables[1].rows[1].cells[2].text, "Disponible")
+        self.assertEqual(document.tables[1].rows[2].cells[2].text, "Aplicada (20/07/2026)")
+        self.assertTrue(any(p.text == "Fecha del informe: 23/07/2026" for p in document.paragraphs))
+        signature = next(p for p in document.paragraphs if p.text == "Técnico · Técnico responsable")
+        self.assertEqual(signature.alignment, WD_ALIGN_PARAGRAPH.RIGHT)
+        self.assertFalse(
+            any(not p.text.strip() and p.style.name == "Ciberseguridad" for p in document.paragraphs)
+        )
 
 
 if __name__ == "__main__":

@@ -39,7 +39,9 @@ Proporciona endpoints para descargar datos directamente en formato CSV (útil pa
     Windows antiguos observados en el periodo.
 *   **`POST /reports/{company_id}/{year}/{month}`**: Guarda o actualiza los
     campos manuales y la seleccion de incidencias. La accion `save` conserva el
-    borrador; la accion `close` congela el contenido y bloquea cambios posteriores.
+    borrador; la accion `close` congela el contenido y bloquea esa version; la
+    accion `reopen` permite incorporar datos nuevos y cerrar otra version del
+    mismo mes.
 *   **`GET /reports/{company_id}/{year}/{month}/word`**: Genera y descarga el
     Word a partir de `empresa.mes.202X.docx`. Solo esta disponible cuando el mes
     esta cerrado y utiliza exclusivamente los datos congelados.
@@ -47,6 +49,10 @@ Proporciona endpoints para descargar datos directamente en formato CSV (útil pa
 La seleccion permite incluir o excluir alertas, parches, equipos desconectados,
 reinicios pendientes y sistemas Windows antiguos. `Machine Status Unknown` no
 se ofrece como incidencia seleccionable.
+
+Los parches aparecen en dos grupos. Los disponibles se seleccionan por defecto.
+Los que dejaron de aparecer durante el mes se muestran sin seleccionar y solo
+se presentan como aplicados cuando el tecnico los confirma manualmente.
 
 ## Interfaz de Usuario y Plantillas (`app/templates/`)
 

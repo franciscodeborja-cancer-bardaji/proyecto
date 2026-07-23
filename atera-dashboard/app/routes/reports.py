@@ -19,6 +19,7 @@ from app.services.monthly_reports import (
     get_monthly_report,
     get_report_content,
     get_report_selection,
+    reopen_monthly_report,
     save_monthly_report,
     validate_period,
 )
@@ -34,6 +35,7 @@ async def reports_index(
     month: int | None = None,
     saved: bool = False,
     closed: bool = False,
+    reopened: bool = False,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     today = date.today()
@@ -66,7 +68,15 @@ async def reports_index(
 
     notice = None
     if closed:
-        notice = ("success", "Mes cerrado. Los datos del informe han quedado congelados.")
+        notice = (
+            "success",
+            "Version cerrada. Los datos no cambiaran hasta que decidas reabrir el informe.",
+        )
+    elif reopened:
+        notice = (
+            "info",
+            "Informe reabierto. Ya puedes incorporar los datos nuevos y cerrar otra version.",
+        )
     elif saved:
         notice = ("success", "Borrador y selección guardados correctamente.")
 
@@ -102,6 +112,7 @@ async def update_report(
     conclusions: str = Form(default=""),
     selected_alert_ids: list[str] = Form(default=[]),
     selected_patch_ids: list[str] = Form(default=[]),
+    selected_applied_patch_ids: list[str] = Form(default=[]),
     selected_offline_device_ids: list[str] = Form(default=[]),
     selected_legacy_device_ids: list[str] = Form(default=[]),
     selected_reboot_device_ids: list[str] = Form(default=[]),
@@ -113,11 +124,22 @@ async def update_report(
     selection = ReportSelection(
         alert_ids=set(selected_alert_ids),
         patch_ids=set(selected_patch_ids),
+        applied_patch_ids=set(selected_applied_patch_ids),
         offline_device_ids=set(selected_offline_device_ids),
         legacy_device_ids=set(selected_legacy_device_ids),
         reboot_device_ids=set(selected_reboot_device_ids),
     )
     try:
+        if action == "reopen":
+            report = get_monthly_report(db, company_id, year, month)
+            if report is None:
+                raise HTTPException(status_code=404, detail="Informe no encontrado")
+            reopen_monthly_report(db, report)
+            location = (
+                f"/reports?company_id={quote(company_id, safe='')}&year={year}"
+                f"&month={month}&reopened=true"
+            )
+            return RedirectResponse(location, status_code=303)
         report = save_monthly_report(
             db,
             company_id,
