@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.config import Settings
@@ -47,8 +47,23 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
         patches_by_device_guid, complete_patch_device_guids = await _get_available_patches_by_device(
             client, agents
         )
-        alerts = await client.get_alerts()
-        return _map_atera_data(
+        open_alerts = await client.get_alerts(alert_status="Open")
+        history_warning = None
+        try:
+            resolved_alerts = await client.get_alerts(
+                alert_status="Resolved",
+                created_since=datetime.now(UTC)
+                - timedelta(days=settings.resolved_alert_lookback_days),
+            )
+        except AteraAPIError as exc:
+            logger.warning("No se pudo actualizar el historico de alertas resueltas: %s", exc)
+            resolved_alerts = []
+            history_warning = (
+                "No se pudo actualizar el historico de alertas resueltas; "
+                "las alertas abiertas y el resto de datos si se han sincronizado."
+            )
+        alerts = _deduplicate_alerts([*open_alerts, *resolved_alerts])
+        data = _map_atera_data(
             customers,
             agents,
             alerts,
@@ -56,6 +71,8 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
             complete_patch_device_guids,
             settings.monitored_customer_ids,
         )
+        data.warning = history_warning
+        return data
     except AteraAPIError as exc:
         data = get_mock_dashboard_data()
         data.source = "atera_fallback"
@@ -239,6 +256,21 @@ def _map_atera_data(
     )
 
 
+def _deduplicate_alerts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep one record per Atera alert ID, preferring the resolved representation."""
+    by_id: dict[str, dict[str, Any]] = {}
+    without_id: list[dict[str, Any]] = []
+    for alert in alerts:
+        alert_id = _as_str(_pick(alert, "AlertID", "alertId", "id", "Id"))
+        if not alert_id:
+            without_id.append(alert)
+            continue
+        current = by_id.get(alert_id)
+        if current is None or alert.get("_atera_query_status") == "resolved":
+            by_id[alert_id] = alert
+    return [*by_id.values(), *without_id]
+
+
 def _map_device(
     agent: dict[str, Any],
     customer_names: dict[str, str],
@@ -307,6 +339,7 @@ def _map_alert(
     if not device_name and device:
         device_name = device.name
     raw_status = _as_str(_pick(alert, "Status", "status", "AlertStatus", "alertStatus", "State", "state"))
+    query_status = _as_str(alert.get("_atera_query_status")) or default_status
     title = _as_str(_pick(alert, "Title", "title", "Message", "message", "Description", "description"))
     raw_category = _as_str(_pick(alert, "AlertCategory", "alertCategory", "AlertCategoryID", "Type", "type", "Category"))
     alert_type = _classify_alert_type(title=title, category=raw_category)
@@ -323,8 +356,20 @@ def _map_alert(
             title=title,
             category=raw_category,
         ),
-        status=_normalize_status(raw_status) if raw_status else _status_from_archived(alert, default_status),
+        status=_normalize_status(raw_status) if raw_status else _status_from_archived(alert, query_status),
         created_at=_as_str(_pick(alert, "CreatedAt", "createdAt", "Created", "CreateDate", "created", "Date")) or datetime.now(UTC).isoformat(),
+        resolved_at=_as_str(
+            _pick(
+                alert,
+                "ArchivedDate",
+                "archivedDate",
+                "ResolvedAt",
+                "resolvedAt",
+                "ResolvedDate",
+                "resolvedDate",
+            )
+        )
+        or None,
         raw=alert,
     )
 

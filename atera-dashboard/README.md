@@ -49,6 +49,7 @@ ATERA_AUTH_SCHEME=bearer
 ATERA_CUSTOMER_IDS=122,182,103,99,177,233,240,41,245
 USE_MOCK_DATA=true
 REQUEST_TIMEOUT_SECONDS=20
+ATERA_RESOLVED_ALERT_LOOKBACK_DAYS=45
 DATABASE_URL=sqlite:///./data/atera_dashboard.sqlite
 BACKUP_DIR=data/backups
 BACKUP_RETENTION_DAYS=30
@@ -56,6 +57,12 @@ SYNC_STALE_AFTER_MINUTES=180
 ```
 
 La base se crea automaticamente en `data/atera_dashboard.sqlite`. No se borra al reiniciar. Si se quiere reiniciar una base de desarrollo, se puede eliminar ese archivo con la aplicacion detenida y volver a sincronizar.
+
+Cada sincronizacion consulta las alertas abiertas y tambien las resueltas de los
+ultimos 45 dias. Atera devuelve la hora real de creacion y archivo, que se
+conserva en SQLite para reconstruir el informe aunque la alerta ya no aparezca
+en el dashboard actual. El periodo se puede ajustar con
+`ATERA_RESOLVED_ALERT_LOOKBACK_DAYS`.
 
 ## Uso
 

@@ -237,6 +237,23 @@ class Phase3Tests(unittest.TestCase):
         self.assertEqual(reopened.status, "open")
         self.assertIsNone(reopened.resolved_at_atera)
 
+    def test_real_sync_preserves_provider_resolution_time(self) -> None:
+        snapshot = get_mock_dashboard_data()
+        snapshot.source = "atera"
+        resolved = snapshot.alerts[0]
+        resolved.status = "resolved"
+        resolved.resolved_at = "2026-07-11T10:25:30+00:00"
+        expected = datetime(2026, 7, 11, 10, 25, 30)
+
+        with self.Session() as db:
+            with patch("app.services.sync_service.get_provider_data", return_value=snapshot):
+                asyncio.run(sync_current_data(db, Settings(USE_MOCK_DATA=False)))
+            stored = db.get(AlertModel, make_alert_id(resolved))
+
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored.status, "resolved")
+        self.assertEqual(stored.resolved_at_atera, expected)
+
     def test_mock_snapshot_does_not_resolve_missing_real_alerts(self) -> None:
         real_snapshot = get_mock_dashboard_data()
         real_snapshot.source = "atera"

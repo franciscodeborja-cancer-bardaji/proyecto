@@ -164,8 +164,9 @@ def _persist_dashboard_data(db: Session, data: DashboardData, synced_at: datetim
         stored.severity = alert.severity
         stored.status = alert.status
         stored.created_at_atera = parse_datetime_safe(alert.created_at)
-        if alert.status == "resolved" and stored.resolved_at_atera is None:
-            stored.resolved_at_atera = synced_at
+        resolved_at = parse_datetime_safe(alert.resolved_at)
+        if alert.status == "resolved":
+            stored.resolved_at_atera = resolved_at or stored.resolved_at_atera or synced_at
         elif alert.status == "open":
             stored.resolved_at_atera = None
         stored.last_seen_at = synced_at

@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urljoin
 
@@ -48,11 +49,22 @@ class AteraClient:
     async def get_alerts(
         self,
         alert_status: str = "Open",
-        items_in_page: int = 200,
+        items_in_page: int = 500,
+        created_since: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        return await self._get_collection(
-            f"/alerts?alertStatus={alert_status}&itemsInPage={items_in_page}"
+        if created_since is not None:
+            if created_since.tzinfo is None:
+                created_since = created_since.replace(tzinfo=UTC)
+            else:
+                created_since = created_since.astimezone(UTC)
+        items = await self._get_collection(
+            f"/alerts?alertStatus={alert_status}&itemsInPage={items_in_page}",
+            created_since=created_since,
         )
+        normalized_status = alert_status.strip().lower()
+        for item in items:
+            item.setdefault("_atera_query_status", normalized_status)
+        return items
 
     async def get_available_patches(self, device_guid: str) -> list[dict[str, Any]]:
         payload = await self._get_payload(f"/agents/{device_guid}/available-patches")
@@ -63,7 +75,12 @@ class AteraClient:
             return []
         return [item for item in updates if isinstance(item, dict)]
 
-    async def _get_collection(self, endpoint: str) -> list[dict[str, Any]]:
+    async def _get_collection(
+        self,
+        endpoint: str,
+        *,
+        created_since: datetime | None = None,
+    ) -> list[dict[str, Any]]:
         url = f"{self.base_url}{endpoint}"
         all_items: list[dict[str, Any]] = []
         page = 1
@@ -84,7 +101,25 @@ class AteraClient:
                     )
                     response.raise_for_status()
                     payload = response.json()
-                    all_items.extend(_extract_items(payload))
+                    page_items = _extract_items(payload)
+                    if created_since is None:
+                        all_items.extend(page_items)
+                    else:
+                        dated_items = [
+                            (item, _alert_created_at(item))
+                            for item in page_items
+                        ]
+                        all_items.extend(
+                            item
+                            for item, created_at in dated_items
+                            if created_at is None or created_at >= created_since
+                        )
+                        known_dates = [created_at for _, created_at in dated_items if created_at]
+                        # Atera devuelve las alertas de la mas reciente a la mas antigua.
+                        # Cuando una pagina completa queda antes del corte, las siguientes
+                        # paginas tambien quedan fuera del historico solicitado.
+                        if known_dates and all(created_at < created_since for created_at in known_dates):
+                            break
                     url = _next_link(payload, self.base_url)
                     page += 1
             return all_items
@@ -177,3 +212,16 @@ def _next_link(payload: Any, base_url: str) -> str | None:
     if next_link.startswith("http://") or next_link.startswith("https://"):
         return next_link
     return urljoin(f"{base_url}/", next_link.lstrip("/"))
+
+
+def _alert_created_at(item: dict[str, Any]) -> datetime | None:
+    value = item.get("Created") or item.get("created") or item.get("CreatedAt") or item.get("createdAt")
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)

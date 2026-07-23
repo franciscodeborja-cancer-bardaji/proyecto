@@ -62,6 +62,7 @@ class Alert(BaseModel):
     severity: Severity = "unknown"
     status: AlertStatus = "unknown"
     created_at: str
+    resolved_at: str | None = None
     last_seen_at: str | None = None
     raw: dict[str, Any] = Field(default_factory=dict)
 
