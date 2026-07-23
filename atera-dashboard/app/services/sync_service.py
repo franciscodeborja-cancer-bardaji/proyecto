@@ -1,12 +1,21 @@
 import json
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.models import AlertModel, CompanyModel, DeviceModel, SyncRunModel
-from app.schemas import Alert, DashboardData
+from app.models import (
+    AlertModel,
+    CompanyModel,
+    DeviceDailySnapshotModel,
+    DeviceModel,
+    DevicePatchModel,
+    SyncRunModel,
+)
+from app.schemas import Alert, DashboardData, DevicePatch
 from app.services.data_provider import get_dashboard_data as get_provider_data
 from app.services.datetime_utils import parse_datetime_safe
 
@@ -38,9 +47,13 @@ def make_alert_id(alert: Alert) -> str:
             alert.created_at,
         )
     )
-    import hashlib
-
     return f"alert_{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"
+
+
+def make_patch_id(patch: DevicePatch) -> str:
+    normalized_name = " ".join(patch.name.lower().split())
+    raw = "\x1f".join((patch.device_id, (patch.kb_id or "").lower(), normalized_name))
+    return f"patch_{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"
 
 
 async def sync_current_data(
@@ -122,8 +135,10 @@ def _persist_dashboard_data(db: Session, data: DashboardData, synced_at: datetim
 
     db.flush()
 
+    seen_alert_ids: set[str] = set()
     for alert in data.alerts:
         alert_id = make_alert_id(alert)
+        seen_alert_ids.add(alert_id)
         stored = db.get(AlertModel, alert_id)
         if stored is None:
             stored = AlertModel(
@@ -149,6 +164,145 @@ def _persist_dashboard_data(db: Session, data: DashboardData, synced_at: datetim
         stored.severity = alert.severity
         stored.status = alert.status
         stored.created_at_atera = parse_datetime_safe(alert.created_at)
-        stored.resolved_at_atera = synced_at if alert.status == "resolved" else None
+        if alert.status == "resolved" and stored.resolved_at_atera is None:
+            stored.resolved_at_atera = synced_at
+        elif alert.status == "open":
+            stored.resolved_at_atera = None
         stored.last_seen_at = synced_at
         stored.raw_json = json.dumps(alert.raw, ensure_ascii=False, default=str)
+
+    if data.source == "atera":
+        _persist_device_daily_snapshots(db, data, synced_at)
+        _persist_device_patches(db, data, synced_at)
+        _resolve_missing_alerts(
+            db,
+            company_ids={company.id for company in data.companies},
+            seen_alert_ids=seen_alert_ids,
+            resolved_at=synced_at,
+        )
+
+
+def _resolve_missing_alerts(
+    db: Session,
+    company_ids: set[str],
+    seen_alert_ids: set[str],
+    resolved_at: datetime,
+) -> None:
+    """Resolve alerts that disappeared from a successful real Atera snapshot.
+
+    Atera's dashboard query returns open alerts only. An alert that was open in
+    the previous snapshot and is absent from the current successful snapshot is
+    therefore retained as history and marked resolved at the reconciliation
+    time. Reconciliation is restricted to companies included in the snapshot.
+    """
+    if not company_ids:
+        return
+
+    statement = select(AlertModel).where(
+        AlertModel.company_id.in_(company_ids),
+        AlertModel.status == "open",
+    )
+    if seen_alert_ids:
+        statement = statement.where(AlertModel.id.not_in(seen_alert_ids))
+
+    for stored in db.scalars(statement):
+        stored.status = "resolved"
+        stored.resolved_at_atera = resolved_at
+
+
+def _persist_device_daily_snapshots(
+    db: Session,
+    data: DashboardData,
+    captured_at: datetime,
+) -> None:
+    snapshot_date = captured_at.date()
+    device_ids = {device.id for device in data.devices}
+    existing = (
+        {
+            row.device_id: row
+            for row in db.scalars(
+                select(DeviceDailySnapshotModel).where(
+                    DeviceDailySnapshotModel.snapshot_date == snapshot_date,
+                    DeviceDailySnapshotModel.device_id.in_(device_ids),
+                )
+            )
+        }
+        if device_ids
+        else {}
+    )
+
+    for device in data.devices:
+        stored = existing.get(device.id)
+        if stored is None:
+            stored = DeviceDailySnapshotModel(
+                company_id=device.company_id,
+                device_id=device.id,
+                device_name=device.name,
+                snapshot_date=snapshot_date,
+                captured_at=captured_at,
+            )
+            db.add(stored)
+        stored.company_id = device.company_id
+        stored.device_name = device.name
+        stored.captured_at = captured_at
+        stored.status = device.status
+        stored.last_seen = parse_datetime_safe(device.last_seen)
+        stored.last_reboot_at = parse_datetime_safe(device.last_reboot)
+        stored.pending_reboot = device.pending_reboot
+        stored.pending_patches = device.pending_patches
+        stored.os = device.os
+        stored.os_version = device.os_version
+        stored.os_build = device.os_build
+        stored.processor = device.processor
+        stored.memory_mb = device.memory_mb
+
+
+def _persist_device_patches(
+    db: Session,
+    data: DashboardData,
+    synced_at: datetime,
+) -> None:
+    seen_patch_ids: set[str] = set()
+    stored_by_id: dict[str, DevicePatchModel] = {}
+    for patch in data.patches:
+        patch_id = make_patch_id(patch)
+        seen_patch_ids.add(patch_id)
+        stored = stored_by_id.get(patch_id) or db.get(DevicePatchModel, patch_id)
+        if stored is None:
+            stored = DevicePatchModel(
+                id=patch_id,
+                company_id=patch.company_id,
+                device_id=patch.device_id,
+                device_name=patch.device_name,
+                name=patch.name,
+                first_seen_at=synced_at,
+                last_seen_at=synced_at,
+            )
+            db.add(stored)
+        stored_by_id[patch_id] = stored
+        stored.company_id = patch.company_id
+        stored.device_id = patch.device_id
+        stored.device_name = patch.device_name
+        stored.name = patch.name
+        stored.kb_id = patch.kb_id
+        stored.patch_class = patch.patch_class
+        stored.provider_status = patch.provider_status
+        stored.is_active = True
+        stored.last_seen_at = synced_at
+        stored.no_longer_reported_at = None
+        stored.raw_json = json.dumps(patch.raw, ensure_ascii=False, default=str)
+
+    synced_device_ids = set(data.patches_synced_device_ids)
+    if not synced_device_ids:
+        return
+
+    statement = select(DevicePatchModel).where(
+        DevicePatchModel.device_id.in_(synced_device_ids),
+        DevicePatchModel.is_active.is_(True),
+    )
+    if seen_patch_ids:
+        statement = statement.where(DevicePatchModel.id.not_in(seen_patch_ids))
+
+    for stored in db.scalars(statement):
+        stored.is_active = False
+        stored.no_longer_reported_at = synced_at

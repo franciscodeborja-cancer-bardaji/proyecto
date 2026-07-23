@@ -43,11 +43,33 @@ Almacena las alertas disparadas en los equipos.
 *   `title`: Mensaje o descripción de la alerta.
 *   `severity`: Gravedad de la alerta ("Critical", "Warning", etc.).
 *   `status`: Estado de la alerta ("Open", "Resolved").
-*   `created_at_atera`, `resolved_at_atera`: Tiempos reportados por Atera.
+*   `created_at_atera`: Momento de creación reportado por Atera.
+*   `resolved_at_atera`: Momento de resolución reportado por Atera o, cuando la
+    API solo devuelve alertas abiertas, primera sincronización correcta en la
+    que la alerta dejó de aparecer. En este último caso es una aproximación.
 *   `first_seen_at`, `last_seen_at`: Tiempos de registro locales en nuestra base de datos.
 *   `raw_json`: Guarda la respuesta cruda de la API de Atera en formato JSON para posible depuración futura.
 
-### 4. Modelo `SyncRunModel` (`sync_runs`)
+Las alertas no se eliminan cuando dejan de estar abiertas. Tras cada
+sincronización real correcta se conservan como histórico y pasan a estado
+`resolved`. Un fallo de Atera o una carga de datos mock nunca resuelve alertas
+reales.
+
+### 4. Modelo `DeviceDailySnapshotModel` (`device_daily_snapshots`)
+
+Guarda una única fotografía por equipo y día tras una sincronización real
+correcta. Incluye estado, última conexión, último reinicio, parches pendientes,
+sistema operativo, versión, build, procesador y memoria. Las sincronizaciones
+posteriores del mismo día actualizan esa fotografía en lugar de duplicarla.
+
+### 5. Modelo `DevicePatchModel` (`device_patches`)
+
+Conserva el ciclo de vida de cada parche observado por equipo: nombre, KB,
+clasificación, estado indicado por Atera, primera y última detección y momento
+en el que dejó de aparecer. La ausencia se registra como `is_active=false`; no
+se interpreta automáticamente como instalación completada.
+
+### 6. Modelo `SyncRunModel` (`sync_runs`)
 Almacena el historial de las sincronizaciones ejecutadas. Es un log para saber qué pasó y cuándo.
 *   `id`: Autoincremental.
 *   `source`: Origen de la sincronización (ej. "Atera API").

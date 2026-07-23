@@ -16,6 +16,12 @@ El orquestador de la sincronización de datos.
 *   Crea una instancia de `AteraClient`.
 *   Obtiene empresas (Customers), equipos (Agents) filtrados por los IDs de cliente configurados (`ATERA_CUSTOMER_IDS`), y alertas activas.
 *   Mapea los datos crudos a modelos de SQLAlchemy y los guarda en SQLite en transacciones seguras.
+*   Conserva como histórico las alertas que desaparecen de una respuesta real
+    correcta, marcándolas como resueltas en el momento de la reconciliación.
+    Los fallos de Atera y los datos mock no alteran el estado de alertas reales.
+*   Guarda una fotografía diaria por equipo y mantiene el ciclo de vida de los
+    parches. Si falla la consulta de parches de un equipo, no marca sus parches
+    anteriores como desaparecidos.
 *   Actualiza el modelo `SyncRunModel` para mantener un registro de si la sincronización tuvo éxito o falló.
 
 ### `scoring.py`

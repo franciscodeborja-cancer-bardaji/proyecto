@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings
-from app.schemas import Alert, AlertStatus, Company, DashboardData, Device, Severity
+from app.schemas import Alert, AlertStatus, Company, DashboardData, Device, DevicePatch, Severity
 from app.services.atera_client import AteraAPIError, AteraClient
 from app.services.mock_data import get_mock_dashboard_data
 from app.services.scoring import (
@@ -16,7 +16,7 @@ from app.services.scoring import (
 
 logger = logging.getLogger(__name__)
 PATCH_CACHE_TTL_SECONDS = 600
-_PATCH_CACHE: dict[str, tuple[datetime, int]] = {}
+_PATCH_CACHE: dict[str, tuple[datetime, list[dict[str, Any]]]] = {}
 
 
 async def get_dashboard_data(settings: Settings) -> DashboardData:
@@ -44,9 +44,18 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
                 agents.extend(await client.get_agents(customer_id=customer_id))
         else:
             agents = await client.get_agents()
-        patch_counts = await _get_available_patch_counts(client, agents)
+        patches_by_device_guid, complete_patch_device_guids = await _get_available_patches_by_device(
+            client, agents
+        )
         alerts = await client.get_alerts()
-        return _map_atera_data(customers, agents, alerts, patch_counts, settings.monitored_customer_ids)
+        return _map_atera_data(
+            customers,
+            agents,
+            alerts,
+            patches_by_device_guid,
+            complete_patch_device_guids,
+            settings.monitored_customer_ids,
+        )
     except AteraAPIError as exc:
         data = get_mock_dashboard_data()
         data.source = "atera_fallback"
@@ -54,20 +63,22 @@ async def get_dashboard_data(settings: Settings) -> DashboardData:
         return data
 
 
-async def _get_available_patch_counts(
+async def _get_available_patches_by_device(
     client: AteraClient,
     agents: list[dict[str, Any]],
-) -> dict[str, int]:
+) -> tuple[dict[str, list[dict[str, Any]]], set[str]]:
     semaphore = asyncio.Semaphore(8)
 
-    async def count_for_agent(agent: dict[str, Any]) -> tuple[str, int] | None:
+    async def patches_for_agent(
+        agent: dict[str, Any],
+    ) -> tuple[str, list[dict[str, Any]], bool] | None:
         device_guid = _as_str(_pick(agent, "DeviceGuid", "deviceGuid", "DeviceGUID", "deviceGUID"))
         if not device_guid:
             return None
         now = datetime.now(UTC)
         cached = _PATCH_CACHE.get(device_guid)
         if cached and (now - cached[0]).total_seconds() < PATCH_CACHE_TTL_SECONDS:
-            return device_guid, cached[1]
+            return device_guid, cached[1], True
         try:
             async with semaphore:
                 patches = await client.get_available_patches(device_guid)
@@ -75,21 +86,25 @@ async def _get_available_patch_counts(
             agent_name = _as_str(_pick(agent, "MachineName", "AgentName", "Name")) or device_guid
             logger.warning("No se pudieron cargar parches de %s: %s", agent_name, exc)
             if cached:
-                return device_guid, cached[1]
-            return device_guid, 0
-        count = len(patches)
-        _PATCH_CACHE[device_guid] = (datetime.now(UTC), count)
-        return device_guid, count
+                return device_guid, cached[1], True
+            return device_guid, [], False
+        _PATCH_CACHE[device_guid] = (datetime.now(UTC), patches)
+        return device_guid, patches, True
 
-    results = await asyncio.gather(*(count_for_agent(agent) for agent in agents))
-    return {item[0]: item[1] for item in results if item is not None}
+    results = await asyncio.gather(*(patches_for_agent(agent) for agent in agents))
+    valid_results = [item for item in results if item is not None]
+    return (
+        {item[0]: item[1] for item in valid_results},
+        {item[0] for item in valid_results if item[2]},
+    )
 
 
 def _map_atera_data(
     customers: list[dict[str, Any]],
     agents: list[dict[str, Any]],
     raw_alerts: list[dict[str, Any]],
-    patch_counts: dict[str, int] | None = None,
+    patches_by_device_guid: dict[str, list[dict[str, Any]]] | None = None,
+    complete_patch_device_guids: set[str] | None = None,
     monitored_customer_ids: set[str] | None = None,
 ) -> DashboardData:
     now = datetime.now(UTC)
@@ -108,10 +123,33 @@ def _map_atera_data(
             if customer_id in monitored_customer_ids
         }
 
-    patch_counts = patch_counts or {}
-    devices = [_map_device(agent, customer_names, patch_counts) for agent in agents]
+    patches_by_device_guid = patches_by_device_guid or {}
+    complete_patch_device_guids = complete_patch_device_guids or set()
+    patch_counts = {device_guid: len(items) for device_guid, items in patches_by_device_guid.items()}
+    agent_device_pairs = [
+        (agent, _map_device(agent, customer_names, patch_counts)) for agent in agents
+    ]
     if monitored_customer_ids:
-        devices = [device for device in devices if device.company_id in monitored_customer_ids]
+        agent_device_pairs = [
+            pair for pair in agent_device_pairs if pair[1].company_id in monitored_customer_ids
+        ]
+    devices = [device for _, device in agent_device_pairs]
+    device_by_guid = {
+        device_guid: device
+        for agent, device in agent_device_pairs
+        if (device_guid := _as_str(_pick(agent, "DeviceGuid", "deviceGuid", "DeviceGUID", "deviceGUID")))
+    }
+    patches = [
+        _map_patch(raw_patch, device)
+        for device_guid, raw_patches in patches_by_device_guid.items()
+        if (device := device_by_guid.get(device_guid)) is not None
+        for raw_patch in raw_patches
+    ]
+    patches_synced_device_ids = sorted(
+        device_by_guid[device_guid].id
+        for device_guid in complete_patch_device_guids
+        if device_guid in device_by_guid
+    )
     device_by_id = {device.id: device for device in devices}
     device_by_name = {device.name: device for device in devices}
     alerts = [
@@ -195,6 +233,8 @@ def _map_atera_data(
         companies=sorted(companies, key=lambda company: company.priority_score, reverse=True),
         devices=devices,
         alerts=sorted(alerts, key=lambda alert: alert.created_at, reverse=True),
+        patches=patches,
+        patches_synced_device_ids=patches_synced_device_ids,
         source="atera",
     )
 
@@ -207,6 +247,7 @@ def _map_device(
     company_id = _as_str(_pick(agent, "CustomerID", "customerId", "customer_id", "ClientID")) or "unknown"
     name = _as_str(_pick(agent, "MachineName", "DeviceName", "ComputerName", "Name", "name")) or "Equipo sin nombre"
     os_name = _as_str(_pick(agent, "OS", "OperatingSystem", "os", "operatingSystem")) or None
+    memory_raw = _pick(agent, "Memory", "memory")
     device_type = _detect_device_type(name, os_name, _as_str(_pick(agent, "MachineType", "DeviceType", "type")))
     device_guid = _as_str(_pick(agent, "DeviceGuid", "deviceGuid", "DeviceGUID", "deviceGUID"))
     return Device(
@@ -220,6 +261,25 @@ def _map_device(
         status=_detect_device_status(agent),
         pending_patches=patch_counts.get(device_guid, 0),
         pending_reboot=_detect_pending_reboot(agent),
+        last_reboot=_as_str(_pick(agent, "LastRebootTime", "lastRebootTime")) or None,
+        os_version=_as_str(_pick(agent, "OSVersion", "osVersion")) or None,
+        os_build=_as_str(_pick(agent, "OSBuild", "osBuild")) or None,
+        processor=_as_str(_pick(agent, "Processor", "processor")) or None,
+        memory_mb=_as_int(memory_raw) if memory_raw is not None else None,
+    )
+
+
+def _map_patch(raw_patch: dict[str, Any], device: Device) -> DevicePatch:
+    return DevicePatch(
+        company_id=device.company_id,
+        device_id=device.id,
+        device_name=device.name,
+        name=_as_str(_pick(raw_patch, "name", "Name", "title", "Title"))
+        or "Actualización sin nombre",
+        kb_id=_as_str(_pick(raw_patch, "kbId", "KBID", "kb", "KB")) or None,
+        patch_class=_as_str(_pick(raw_patch, "class", "Class", "classification")) or None,
+        provider_status=_as_str(_pick(raw_patch, "status", "Status")) or "unknown",
+        raw=raw_patch,
     )
 
 

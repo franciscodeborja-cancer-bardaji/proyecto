@@ -44,6 +44,11 @@ class Device(BaseModel):
     pending_patches: int = 0
     pending_reboot: bool | None = None
     last_alert_text: str | None = None
+    last_reboot: str | None = None
+    os_version: str | None = None
+    os_build: str | None = None
+    processor: str | None = None
+    memory_mb: int | None = None
 
 
 class Alert(BaseModel):
@@ -58,6 +63,17 @@ class Alert(BaseModel):
     status: AlertStatus = "unknown"
     created_at: str
     last_seen_at: str | None = None
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+
+class DevicePatch(BaseModel):
+    company_id: str
+    device_id: str
+    device_name: str
+    name: str
+    kb_id: str | None = None
+    patch_class: str | None = None
+    provider_status: str = "unknown"
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -77,5 +93,7 @@ class DashboardData(BaseModel):
     companies: list[Company]
     devices: list[Device]
     alerts: list[Alert]
+    patches: list[DevicePatch] = Field(default_factory=list)
+    patches_synced_device_ids: list[str] = Field(default_factory=list)
     source: Literal["mock", "atera", "atera_fallback", "database"] = "mock"
     warning: str | None = None

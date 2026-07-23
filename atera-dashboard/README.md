@@ -17,6 +17,9 @@ Si eres un desarrollador que necesita mantener este código, entender cómo func
 ## Fase actual
 
 - Persistencia SQLite de empresas, equipos, alertas y sincronizaciones.
+- Fotografía diaria por equipo con estado, última conexión, último reinicio,
+  sistema operativo, CPU, memoria y número de parches.
+- Histórico detallado de parches por equipo con primera y última detección.
 - Dashboard y detalle de empresa desde SQLite cuando hay una sincronizacion previa.
 - Fallback temporal a datos mock si Atera no esta disponible, sin sobrescribir el ultimo estado real sincronizado.
 - Agrupacion visual por empresa, equipo y tipo de alerta.

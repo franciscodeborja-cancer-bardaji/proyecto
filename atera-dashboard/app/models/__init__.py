@@ -1,6 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -68,6 +68,52 @@ class AlertModel(Base):
     )
 
 
+class DeviceDailySnapshotModel(Base):
+    __tablename__ = "device_daily_snapshots"
+    __table_args__ = (
+        UniqueConstraint("device_id", "snapshot_date", name="uq_device_snapshot_day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), index=True, nullable=False)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True, nullable=False)
+    device_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    snapshot_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(64), nullable=False, default="unknown")
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_reboot_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_reboot: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    pending_patches: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    os: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    os_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    os_build: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    processor: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    memory_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class DevicePatchModel(Base):
+    __tablename__ = "device_patches"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), index=True, nullable=False)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True, nullable=False)
+    device_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    name: Mapped[str] = mapped_column(String(1000), nullable=False)
+    kb_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    patch_class: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    provider_status: Mapped[str] = mapped_column(String(64), nullable=False, default="unknown")
+    is_active: Mapped[bool] = mapped_column(Boolean, index=True, nullable=False, default=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    no_longer_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    raw_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
 class SyncRunModel(Base):
     __tablename__ = "sync_runs"
 
@@ -83,3 +129,13 @@ class SyncRunModel(Base):
 
 
 Index("ix_alerts_company_device_type", AlertModel.company_id, AlertModel.device_name, AlertModel.alert_type)
+Index(
+    "ix_device_snapshots_company_date",
+    DeviceDailySnapshotModel.company_id,
+    DeviceDailySnapshotModel.snapshot_date,
+)
+Index(
+    "ix_device_patches_company_active",
+    DevicePatchModel.company_id,
+    DevicePatchModel.is_active,
+)
