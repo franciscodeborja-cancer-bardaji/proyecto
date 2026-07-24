@@ -13,8 +13,8 @@ try {
 
 $syncScriptPath = Join-Path $PSScriptRoot "run-sync.ps1"
 $backupScriptPath = Join-Path $PSScriptRoot "run-backup.ps1"
-$syncArguments = "-NoProfile -ExecutionPolicy Bypass -File `"$syncScriptPath`""
-$backupArguments = "-NoProfile -ExecutionPolicy Bypass -File `"$backupScriptPath`""
+$syncArguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$syncScriptPath`""
+$backupArguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$backupScriptPath`""
 $syncAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $syncArguments
 $backupAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $backupArguments
 $syncTriggers = 0..11 | ForEach-Object {
@@ -22,7 +22,7 @@ $syncTriggers = 0..11 | ForEach-Object {
 }
 $backupTrigger = New-ScheduledTaskTrigger -Daily -At $backupAt
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -Hidden
 
 Register-ScheduledTask -TaskName $SyncTaskName -Action $syncAction -Trigger $syncTriggers -Principal $principal -Settings $settings -Force | Out-Null
 Register-ScheduledTask -TaskName $BackupTaskName -Action $backupAction -Trigger $backupTrigger -Principal $principal -Settings $settings -Force | Out-Null

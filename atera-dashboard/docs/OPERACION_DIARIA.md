@@ -30,6 +30,8 @@ La primera tarea sincroniza a las horas pares (00:00, 02:00, ..., 22:00). La
 segunda crea una copia diaria independiente a la hora indicada. Las copias de
 mas de 30 dias se eliminan automaticamente. Cambia `BACKUP_DIR`,
 `BACKUP_RETENTION_DAYS` o `SYNC_STALE_AFTER_MINUTES` en `.env` si hace falta.
+Ambas tareas se registran como ocultas y usan PowerShell no interactivo, por lo
+que no deben abrir una ventana de consola durante su ejecucion automatica.
 
 La sincronizacion manual sigue disponible desde el boton `Sincronizar ahora` y
 desde consola con `uv run python -m app.cli sync`.

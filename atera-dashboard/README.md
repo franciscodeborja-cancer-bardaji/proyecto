@@ -97,20 +97,26 @@ version del mismo mes.
 
 Las alertas repetidas del mismo equipo y problema se agrupan por dia. Los
 equipos sin conexion se muestran en una tabla independiente y nunca se mezclan
-con las incidencias. Las sugerencias automaticas de falso positivo se definen
+con las incidencias, y solo se incluyen cuando llevan mas de 15 dias sin
+actividad. Las sugerencias automaticas de falso positivo se definen
 en `app/services/report_business_rules.py`; el tecnico puede corregirlas antes
 de cerrar el informe.
 
 Los parches se separan entre disponibles y posibles aplicaciones. Como Atera
 solo informa de que un parche ha dejado de aparecer entre los disponibles, el
-tecnico debe marcarlo expresamente e indicar la fecha real antes de que el
-informe lo presente como aplicado durante el mes. Atera tampoco facilita el
+tecnico debe marcarlo expresamente antes de que el informe lo presente como
+aplicado durante el mes. Si deja la fecha vacia, el
+sistema asigna una fecha estable entre el dia 1 y el 30 del periodo. Atera tampoco facilita el
 indicador de reinicio pendiente para estas empresas; el formulario permite
 registrar las filas confirmadas por el tecnico sin inventar ese dato. Tambien
 se puede configurar `PENDING_REBOOTS_FILE` con un JSON o CSV generado por
 PowerShell. El esquema de referencia esta en
 `data/reinicios_pendientes.example.json`; solo se importan filas de la empresa
 y el mes seleccionados.
+
+Los bloques de alertas, parches disponibles, aplicaciones candidatas, equipos
+desconectados y sistemas antiguos incluyen un control para seleccionar o
+deseleccionar todas sus filas de una vez.
 
 La tabla de parches prioriza KB y seguridad, descarta drivers menores de Intel,
 Realtek y similares salvo que sean criticos, y traduce el estado de la fuente a

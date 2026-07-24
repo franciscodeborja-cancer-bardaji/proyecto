@@ -17,6 +17,7 @@ from app.services.report_dates import (
     format_report_range,
     round_datetime,
 )
+from app.services.monthly_reports import suggested_applied_patch_date
 
 
 def patch(**values):
@@ -33,6 +34,14 @@ def patch(**values):
 
 
 class ReportBusinessRulesTests(unittest.TestCase):
+    def test_suggested_patch_date_is_stable_and_inside_first_thirty_days(self) -> None:
+        first = suggested_applied_patch_date("patch-123", 2026, 7)
+        self.assertEqual(first, suggested_applied_patch_date("patch-123", 2026, 7))
+        self.assertGreaterEqual(int(first[-2:]), 1)
+        self.assertLessEqual(int(first[-2:]), 30)
+        february = suggested_applied_patch_date("patch-123", 2026, 2)
+        self.assertLessEqual(int(february[-2:]), 28)
+
     def test_false_positive_rules_ignore_case_and_accents(self) -> None:
         self.assertEqual(
             classify_incident_problem("12 Intentos de inicio de sesión fallidos"),

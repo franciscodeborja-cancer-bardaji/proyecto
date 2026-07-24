@@ -22,6 +22,7 @@ from app.services.monthly_reports import (
     parse_manual_reboots,
     reopen_monthly_report,
     save_monthly_report,
+    suggested_applied_patch_date,
     validate_period,
 )
 
@@ -56,6 +57,7 @@ async def reports_index(
     report_data = None
     selection = ReportSelection()
     report_content = None
+    suggested_patch_dates: dict[str, str] = {}
     if selected_company is not None:
         report = get_monthly_report(db, selected_company.id, selected_year, selected_month)
         if report and report.status == "closed":
@@ -71,6 +73,10 @@ async def reports_index(
                 pending_reboots_path=get_settings().pending_reboots_path,
             )
             selection = get_report_selection(db, report, report_data)
+            suggested_patch_dates = {
+                item.id: suggested_applied_patch_date(item.id, selected_year, selected_month)
+                for item in report_data.applied_patch_candidates
+            }
         report_content = get_report_content(db, report)
 
     notice = None
@@ -103,6 +109,7 @@ async def reports_index(
             "report_data": report_data,
             "selection": selection,
             "notice": notice,
+            "suggested_applied_patch_dates": suggested_patch_dates,
         },
     )
 
@@ -141,6 +148,11 @@ async def update_report(
         form_data, "applied_patch_date__"
     )
     try:
+        validate_period(year, month)
+        for patch_id in selected_applied_patch_ids:
+            applied_patch_dates.setdefault(
+                patch_id, suggested_applied_patch_date(patch_id, year, month)
+            )
         selection = ReportSelection(
             alert_ids=set(selected_alert_ids),
             alert_classifications={

@@ -81,7 +81,7 @@
         <section class="report-section">
           <div class="report-section-heading">
             <h3>Alertas del periodo</h3>
-            {% if not is_closed %}<span>Seleccionables</span>{% endif %}
+            {% if not is_closed %}<button class="btn btn-sm btn-outline-primary report-select-all" type="button" data-select-all="selected_alert_ids">Seleccionar todo</button>{% endif %}
           </div>
           {% if not is_closed %}<p class="report-summary">Los eventos repetidos del mismo equipo y problema se agrupan por día, como en el informe manual.</p>{% endif %}
           <p class="report-summary">Críticas: {{ report_data.alerts_by_severity.critical }} · Altas: {{ report_data.alerts_by_severity.high }} · Medias: {{ report_data.alerts_by_severity.medium }} · Bajas: {{ report_data.alerts_by_severity.low }}</p>
@@ -104,7 +104,7 @@
         <section class="report-section report-section-wide">
           <div class="report-section-heading">
             <h3>Actualizaciones y parches</h3>
-            {% if not is_closed %}<span>Seleccionables</span>{% endif %}
+            {% if not is_closed %}<button class="btn btn-sm btn-outline-primary report-select-all" type="button" data-select-all="selected_patch_ids">Seleccionar todo</button>{% endif %}
           </div>
           <h4 class="report-subheading">Disponibles</h4>
           <p class="report-summary">Primero se muestran KB y actualizaciones de seguridad. Los drivers menores se omiten salvo que sean críticos.</p>
@@ -125,9 +125,12 @@
             {% else %}<p class="empty-state">Sin actualizaciones disponibles seleccionadas.</p>{% endfor %}
           </div>
 
-          <h4 class="report-subheading mt-4">Aplicadas durante el mes</h4>
+          <div class="report-subheading-actions mt-4">
+            <h4 class="report-subheading mb-0">Aplicadas durante el mes</h4>
+            {% if not is_closed %}<button class="btn btn-sm btn-outline-primary report-select-all" type="button" data-select-all="selected_applied_patch_ids">Seleccionar todo</button>{% endif %}
+          </div>
           {% if not is_closed %}
-            <p class="report-summary">Atera sólo confirma que dejaron de aparecer entre las disponibles. Marca una únicamente cuando puedas confirmar que fue aplicada por un técnico.</p>
+            <p class="report-summary">Marca las que confirme el técnico. Si no indicas fecha, se asignará automáticamente un día estable entre el 1 y el 30 del mes.</p>
           {% endif %}
           <div class="report-list">
             {% set applied_items = report_data.applied_patches if is_closed else report_data.applied_patch_candidates %}
@@ -136,7 +139,7 @@
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_applied_patch_ids" value="{{ patch.id }}" {% if patch.id in selection.applied_patch_ids %}checked{% endif %}>{% endif %}
                 <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }}{% if not is_closed and patch.no_longer_reported_at %} · Dejó de aparecer: {{ patch.no_longer_reported_at|format_datetime }}{% endif %}{% if is_closed and patch.applied_at %} · Aplicada: {{ patch.applied_at }}{% endif %}</small></span>
                 {% if not is_closed %}
-                  <input class="form-control form-control-sm report-date-input" type="date" name="applied_patch_date__{{ patch.id }}" min="{{ selected_year }}-{{ '%02d'|format(selected_month) }}-01" max="{{ report_data.period_end_date }}" value="{{ selection.applied_patch_dates.get(patch.id, '') }}" aria-label="Fecha real de aplicación">
+                  <input class="form-control form-control-sm report-date-input" type="date" name="applied_patch_date__{{ patch.id }}" min="{{ selected_year }}-{{ '%02d'|format(selected_month) }}-01" max="{{ report_data.period_end_date }}" value="{{ selection.applied_patch_dates.get(patch.id, '') }}" data-default-date="{{ suggested_applied_patch_dates.get(patch.id, '') }}" aria-label="Fecha de aplicación">
                 {% endif %}
               </div>
             {% else %}<p class="empty-state">Sin actualizaciones aplicadas confirmadas.</p>{% endfor %}
@@ -144,7 +147,8 @@
         </section>
 
         <section class="report-section">
-          <div class="report-section-heading"><h3>Equipos desconectados</h3>{% if not is_closed %}<span>Seleccionables</span>{% endif %}</div>
+          <div class="report-section-heading"><h3>Equipos desconectados</h3>{% if not is_closed %}<button class="btn btn-sm btn-outline-primary report-select-all" type="button" data-select-all="selected_offline_device_ids">Seleccionar todo</button>{% endif %}</div>
+          {% if not is_closed %}<p class="report-summary">Solo aparecen equipos que llevan más de 15 días sin conexión.</p>{% endif %}
           <div class="report-list">
             {% for device in report_data.offline_devices %}
               <label class="selectable-report-item">
@@ -173,7 +177,7 @@
         </section>
 
         <section class="report-section report-section-wide">
-          <div class="report-section-heading"><h3>Sistemas antiguos</h3>{% if not is_closed %}<span>Seleccionables</span>{% endif %}</div>
+          <div class="report-section-heading"><h3>Sistemas antiguos</h3>{% if not is_closed %}<button class="btn btn-sm btn-outline-primary report-select-all" type="button" data-select-all="selected_legacy_device_ids">Seleccionar todo</button>{% endif %}</div>
           <div class="report-list">
             {% for device in report_data.legacy_devices %}
               <label class="selectable-report-item">

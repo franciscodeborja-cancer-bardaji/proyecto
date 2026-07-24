@@ -545,6 +545,55 @@ class Phase3Tests(unittest.TestCase):
         self.assertEqual(len(data.legacy_devices), 1)
         self.assertEqual(data.affected_devices, 1)
 
+    def test_offline_devices_require_more_than_fifteen_days_without_activity(self) -> None:
+        observed_at = datetime.now(UTC).replace(tzinfo=None)
+        company = CompanyModel(id="offline-company", name="Empresa desconectados")
+        old_device = DeviceModel(
+            id="offline-old",
+            company_id=company.id,
+            name="PC-MAS-15-DIAS",
+            status="offline",
+        )
+        recent_device = DeviceModel(
+            id="offline-recent",
+            company_id=company.id,
+            name="PC-MENOS-15-DIAS",
+            status="offline",
+        )
+        snapshots = [
+            DeviceDailySnapshotModel(
+                company_id=company.id,
+                device_id=old_device.id,
+                device_name=old_device.name,
+                snapshot_date=observed_at.date(),
+                captured_at=observed_at,
+                status="offline",
+                last_seen=observed_at - timedelta(days=16),
+                pending_patches=0,
+            ),
+            DeviceDailySnapshotModel(
+                company_id=company.id,
+                device_id=recent_device.id,
+                device_name=recent_device.name,
+                snapshot_date=observed_at.date(),
+                captured_at=observed_at,
+                status="offline",
+                last_seen=observed_at - timedelta(days=14),
+                pending_patches=0,
+            ),
+        ]
+        with self.Session() as db:
+            db.add_all([company, old_device, recent_device, *snapshots])
+            db.commit()
+            data = build_monthly_report_data(
+                db, company.id, observed_at.year, observed_at.month
+            )
+
+        self.assertEqual(
+            [item.device_id for item in data.offline_devices],
+            ["offline-old"],
+        )
+
     def test_monthly_report_manual_fields_are_updated_without_duplicate(self) -> None:
         company = CompanyModel(id="draft-company", name="Empresa borrador")
         with self.Session() as db:

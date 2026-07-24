@@ -1,9 +1,10 @@
-import json
+import calendar
 import hashlib
+import json
 import re
-from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import and_, or_, select
@@ -405,8 +406,17 @@ def build_monthly_report_data(
     for snapshot in snapshots:
         latest_by_device.setdefault(snapshot.device_id, snapshot)
 
+    # Solo una ausencia prolongada aporta valor al informe. Para el mes en
+    # curso se compara con el momento actual; para meses cerrados, con el final
+    # del periodo solicitado.
+    reference_utc = min(datetime.now(UTC).replace(tzinfo=None), end_utc)
+    offline_cutoff = reference_utc - timedelta(days=15)
     offline_devices = [
-        item for item in latest_by_device.values() if item.status.strip().casefold() not in {"online", "up", "active"}
+        item
+        for item in latest_by_device.values()
+        if item.status.strip().casefold() not in {"online", "up", "active"}
+        and item.last_seen is not None
+        and _as_utc(item.last_seen).replace(tzinfo=None) < offline_cutoff
     ]
     legacy_devices = [
         item for item in latest_by_device.values() if _is_legacy_windows(item.os, item.os_version)
@@ -799,6 +809,21 @@ def _validate_applied_patch_dates(
             raise ValueError(
                 "Las actualizaciones aplicadas deben tener una fecha dentro del mes del informe."
             )
+
+
+def suggested_applied_patch_date(patch_id: str, year: int, month: int) -> str:
+    """Genera una fecha estable del 1 al 30 para una aplicacion sin fecha.
+
+    Se usa SHA-256 en lugar de ``random`` para que el mismo parche no cambie de
+    fecha al guardar o recargar el borrador. Febrero y los meses cortos nunca
+    reciben un dia imposible.
+    """
+    max_day = min(30, calendar.monthrange(year, month)[1])
+    digest = hashlib.sha256(
+        f"{patch_id}\x1f{year:04d}-{month:02d}".encode("utf-8")
+    ).digest()
+    day = int.from_bytes(digest[:4], "big") % max_day + 1
+    return date(year, month, day).isoformat()
 
 
 def parse_manual_reboots(value: str) -> list[dict[str, str]]:

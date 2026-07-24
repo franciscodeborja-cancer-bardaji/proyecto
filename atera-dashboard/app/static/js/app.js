@@ -16,6 +16,43 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  const updateSelectAllButton = (button) => {
+    const name = button.dataset.selectAll;
+    const checkboxes = Array.from(document.querySelectorAll(`input[type="checkbox"][name="${name}"]`));
+    const allSelected = checkboxes.length > 0 && checkboxes.every((checkbox) => checkbox.checked);
+    button.textContent = allSelected ? "Deseleccionar todo" : "Seleccionar todo";
+    button.disabled = checkboxes.length === 0;
+  };
+
+  document.querySelectorAll(".report-select-all[data-select-all]").forEach((button) => {
+    const name = button.dataset.selectAll;
+    const checkboxes = Array.from(document.querySelectorAll(`input[type="checkbox"][name="${name}"]`));
+    button.addEventListener("click", () => {
+      const shouldSelect = !checkboxes.length || !checkboxes.every((checkbox) => checkbox.checked);
+      checkboxes.forEach((checkbox) => {
+        checkbox.checked = shouldSelect;
+        checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      updateSelectAllButton(button);
+    });
+    checkboxes.forEach((checkbox) => {
+      checkbox.addEventListener("change", () => updateSelectAllButton(button));
+    });
+    updateSelectAllButton(button);
+  });
+
+  document.querySelectorAll('input[type="checkbox"][name="selected_applied_patch_ids"]').forEach((checkbox) => {
+    checkbox.addEventListener("change", () => {
+      if (!checkbox.checked) {
+        return;
+      }
+      const dateInput = document.querySelector(`input[name="applied_patch_date__${CSS.escape(checkbox.value)}"]`);
+      if (dateInput && !dateInput.value) {
+        dateInput.value = dateInput.dataset.defaultDate || dateInput.min;
+      }
+    });
+  });
+
   const severityRank = {
     "critica": 4,
     "critico": 4,

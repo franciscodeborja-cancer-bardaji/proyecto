@@ -744,6 +744,18 @@ body {
   font-size: 0.82rem;
 }
 
+.report-subheading-actions {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.report-select-all {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .report-section-wide {
   grid-column: 1 / -1;
 }
