@@ -45,6 +45,7 @@ from app.services.monthly_reports import (
     close_monthly_report,
     default_report_selection,
     get_frozen_report_data,
+    parse_manual_reboots,
     reopen_monthly_report,
     save_monthly_report,
 )
@@ -381,7 +382,7 @@ class Phase3Tests(unittest.TestCase):
             title="CPU usage high",
             severity="high",
             status="resolved",
-            created_at_atera=datetime(2026, 6, 30, 10, 0),
+            created_at_atera=observed_at,
             first_seen_at=observed_at,
             last_seen_at=observed_at,
         )
@@ -396,6 +397,34 @@ class Phase3Tests(unittest.TestCase):
             severity="low",
             status="resolved",
             created_at_atera=observed_at,
+            first_seen_at=observed_at,
+            last_seen_at=observed_at,
+        )
+        repeated_alert = AlertModel(
+            id="repeated-report-alert",
+            company_id=company.id,
+            company_name=company.name,
+            device_id=device.id,
+            device_name=device.name,
+            alert_type="Rendimiento",
+            title="CPU usage high",
+            severity="high",
+            status="resolved",
+            created_at_atera=observed_at + timedelta(hours=2),
+            first_seen_at=observed_at + timedelta(hours=2),
+            last_seen_at=observed_at + timedelta(hours=2),
+        )
+        backfilled_prior_alert = AlertModel(
+            id="prior-month-report-alert",
+            company_id=company.id,
+            company_name=company.name,
+            device_id=device.id,
+            device_name=device.name,
+            alert_type="Rendimiento",
+            title="Memory usage high",
+            severity="high",
+            status="resolved",
+            created_at_atera=datetime(2026, 6, 30, 10, 0),
             first_seen_at=observed_at,
             last_seen_at=observed_at,
         )
@@ -444,6 +473,8 @@ class Phase3Tests(unittest.TestCase):
                     company,
                     device,
                     visible_alert,
+                    repeated_alert,
+                    backfilled_prior_alert,
                     hidden_alert,
                     snapshot,
                     patch_item,
@@ -454,6 +485,7 @@ class Phase3Tests(unittest.TestCase):
             data = build_monthly_report_data(db, company.id, 2026, 7)
 
         self.assertEqual(len(data.alerts), 1)
+        self.assertEqual(data.alerts[0].occurrences, 2)
         self.assertEqual(data.alerts_by_severity["high"], 1)
         self.assertEqual(len(data.patches), 2)
         self.assertEqual([item.id for item in data.available_patches], ["report-patch"])
@@ -477,6 +509,7 @@ class Phase3Tests(unittest.TestCase):
                 selection=ReportSelection(
                     patch_ids={"report-patch"},
                     applied_patch_ids={"report-applied-patch"},
+                    applied_patch_dates={"report-applied-patch": "2026-07-13"},
                 ),
             )
             frozen = close_monthly_report(
@@ -487,6 +520,7 @@ class Phase3Tests(unittest.TestCase):
                 ReportSelection(
                     patch_ids={"report-patch"},
                     applied_patch_ids={"report-applied-patch"},
+                    applied_patch_dates={"report-applied-patch": "2026-07-13"},
                 ),
             )
         self.assertEqual([item["id"] for item in frozen["available_patches"]], ["report-patch"])
@@ -530,6 +564,16 @@ class Phase3Tests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertEqual(second.visits, "Visita actualizada")
 
+    def test_manual_reboots_accept_copyable_rows_and_normalize_dates(self) -> None:
+        rows = parse_manual_reboots(
+            "PC-01 | 15/07/2026 | Pendiente | Avisado\n"
+            "PC-02 | 2026-07-18 | Programado |"
+        )
+
+        self.assertEqual(rows[0]["reboot_date"], "2026-07-15")
+        self.assertEqual(rows[0]["observations"], "Avisado")
+        self.assertEqual(rows[1]["status"], "Programado")
+
     def test_closing_monthly_report_freezes_selection_and_blocks_edits(self) -> None:
         company = CompanyModel(id="closed-company", name="Empresa cerrada")
         alert = AlertModel(
@@ -553,7 +597,17 @@ class Phase3Tests(unittest.TestCase):
             snapshot_days=1,
             expected_snapshot_days=23,
         )
-        selection = ReportSelection(alert_ids={alert.id})
+        selection = ReportSelection(
+            alert_ids={alert.id},
+            manual_reboots=[
+                {
+                    "device_name": "PC-01",
+                    "reboot_date": "2026-07-17",
+                    "status": "Pendiente",
+                    "observations": "Confirmado por el tecnico",
+                }
+            ],
+        )
         with self.Session() as db:
             db.add(company)
             db.commit()
@@ -585,6 +639,8 @@ class Phase3Tests(unittest.TestCase):
 
         self.assertEqual(report.status, "closed")
         self.assertEqual([item["id"] for item in frozen["alerts"]], [alert.id])
+        self.assertEqual(frozen["pending_reboots"], 1)
+        self.assertEqual(frozen["reboot_devices"][0]["reboot_date"], "2026-07-17")
         self.assertEqual(frozen["conclusions"], "Conclusión")
 
     def test_closed_monthly_report_can_be_reopened_for_a_new_version(self) -> None:
@@ -628,12 +684,23 @@ class Phase3Tests(unittest.TestCase):
                 {
                     "device_name": "PC-01",
                     "title": "CPU elevada",
+                    "problem": "CPU 100.00%",
                     "status": "resolved",
+                    "report_status": "false_positive",
                     "alert_type": "Rendimiento",
                     "severity": "high",
+                    "created_at": "2026-07-20T08:00:00+00:00",
+                    "resolved_at": "2026-07-20T10:00:00+00:00",
+                    "occurrences": 3,
                 }
             ],
-            "offline_devices": [],
+            "offline_devices": [
+                {
+                    "device_name": "PC-OFFLINE",
+                    "status": "offline",
+                    "last_seen": "2026-07-19T08:00:00+00:00",
+                }
+            ],
             "patches": [
                 {
                     "device_name": "PC-01",
@@ -648,12 +715,21 @@ class Phase3Tests(unittest.TestCase):
                     "name": "Actualización aplicada",
                     "provider_status": "Available",
                     "report_status": "applied",
-                    "no_longer_reported_at": "2026-07-20T10:00:00+00:00",
+                    "applied_at": "2026-07-18",
                 },
             ],
             "available_patches": [{"id": "available"}],
             "applied_patches": [{"id": "applied"}],
-            "reboot_devices": [],
+            "reboot_devices": [
+                {
+                    "device_name": "PC-REBOOT",
+                    "reboot_date": "2026-07-17",
+                    "status": "Programado",
+                    "observations": "Avisado al usuario",
+                    "source": "manual",
+                }
+            ],
+            "pending_reboots": 1,
             "legacy_devices": [],
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -674,12 +750,27 @@ class Phase3Tests(unittest.TestCase):
         self.assertIn("Empresa Word", document_xml)
         self.assertIn("Observaciones y conclusiones", document_xml)
         self.assertNotIn("Revisión de Antivirus", document_xml)
+        self.assertEqual(len(document.tables), 4)
+        self.assertEqual(document.tables[0].rows[0].cells[3].text, "FECHA Y HORA")
         self.assertEqual(document.tables[0].rows[1].cells[0].text, "PC-01")
-        self.assertEqual(document.tables[1].rows[1].cells[2].text, "Disponible")
-        self.assertEqual(document.tables[1].rows[2].cells[2].text, "Aplicada (20/07/2026)")
+        self.assertEqual(document.tables[0].rows[1].cells[2].text, "Falso positivo")
+        self.assertEqual(document.tables[1].rows[0].cells[2].text, "ÚLTIMA CONEXIÓN")
+        self.assertEqual(document.tables[1].rows[1].cells[0].text, "PC-OFFLINE")
+        self.assertEqual(document.tables[2].rows[1].cells[0].text, "PC-REBOOT")
+        self.assertEqual(document.tables[2].rows[1].cells[1].text, "17/07/2026")
+        self.assertEqual(document.tables[2].rows[1].cells[2].text, "Programado")
+        self.assertEqual(document.tables[3].rows[1].cells[2].text, "DISPONIBLE")
+        self.assertEqual(document.tables[3].rows[2].cells[2].text, "ACTUALIZADO (18/07/2026)")
         self.assertTrue(any(p.text == "Fecha del informe: 23/07/2026" for p in document.paragraphs))
         signature = next(p for p in document.paragraphs if p.text == "Técnico · Técnico responsable")
         self.assertEqual(signature.alignment, WD_ALIGN_PARAGRAPH.RIGHT)
+        self.assertEqual(signature.paragraph_format.space_before.pt, 36)
+        visits_heading = next(
+            p
+            for p in document.paragraphs
+            if p.text == "Visitas realizadas a las instalaciones del cliente"
+        )
+        self.assertEqual(visits_heading.paragraph_format.space_before.pt, 24)
         self.assertFalse(
             any(not p.text.strip() and p.style.name == "Ciberseguridad" for p in document.paragraphs)
         )

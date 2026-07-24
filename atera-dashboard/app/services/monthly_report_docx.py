@@ -11,8 +11,9 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.table import Table
 from docx.text.paragraph import Paragraph
-from docx.shared import Inches, Pt
+from docx.shared import Inches, Pt, RGBColor
 
 
 def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: Path) -> Path:
@@ -41,34 +42,68 @@ def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: 
     if frozen.get("conclusions"):
         _insert_paragraph_after(summary_anchor, str(frozen["conclusions"]))
 
-    _find_paragraph(document, "Alertas").paragraph_format.page_break_before = True
-    _fill_alert_table(document.tables[0], frozen.get("alerts", []), frozen.get("offline_devices", []))
-    _fill_patch_table(document.tables[1], frozen.get("patches", []))
+    alert_heading = _find_paragraph(document, "Alertas")
+    alert_heading.paragraph_format.page_break_before = True
+    alert_table = document.tables[0]
+    patch_table = document.tables[1]
+    _fill_alert_table(alert_table, frozen.get("alerts", []))
+    _fill_patch_table(patch_table, frozen.get("patches", []))
 
     reboot_heading = _find_paragraph(document, "Reinicios pendientes")
-    _insert_items_after(
+    offline_heading = _insert_subheading_before(reboot_heading, "Equipos sin conexión")
+    offline_rows = [
+        (
+            item["device_name"],
+            str(item.get("status") or "offline").upper(),
+            _format_datetime(item.get("last_seen")),
+            "Revisar si el equipo sigue en servicio.",
+        )
+        for item in frozen.get("offline_devices", [])
+    ]
+    if not offline_rows:
+        offline_rows = [("-", "Sin equipos seleccionados", "-", "-")]
+    _clone_table_after(
+        offline_heading,
+        alert_table,
+        ("EQUIPO/NOMBRE", "ESTADO", "ÚLTIMA CONEXIÓN", "OBSERVACIONES"),
+        offline_rows,
+    )
+
+    reboot_rows = [
+        (
+            item["device_name"],
+            _format_date(item.get("reboot_date") or item.get("last_reboot_at")),
+            str(item.get("status") or "Pendiente de reinicio"),
+            str(item.get("observations") or ""),
+        )
+        for item in frozen.get("reboot_devices", [])
+    ]
+    if not reboot_rows:
+        if frozen.get("pending_reboots") is None:
+            reboot_rows = [
+                ("-", "Dato no disponible", "Sin confirmar", "Atera no informa este campo")
+            ]
+        else:
+            reboot_rows = [("-", "Sin reinicios pendientes", "-", "-")]
+    _clone_table_after(
         reboot_heading,
-        [f"{item['device_name']}: reinicio pendiente" for item in frozen.get("reboot_devices", [])],
-        "No se han seleccionado equipos con reinicio pendiente.",
+        alert_table,
+        ("EQUIPO/NOMBRE", "REINICIO PTE.", "ESTADO", "OBSERVACIONES"),
+        reboot_rows,
     )
 
     legacy_heading = _find_paragraph(document, "Recomendaciones a tener en cuenta (Windows 10)")
-    legacy_items = []
-    for item in frozen.get("legacy_devices", []):
-        system = " ".join(
-            value for value in (item.get("os"), item.get("os_version"), item.get("os_build")) if value
-        )
-        legacy_items.append(
-            f"{item['device_name']}: {system or 'versión de Windows sin identificar'}. "
-            "Se recomienda planificar su actualización a una versión con soporte."
-        )
-    _insert_items_after(
-        legacy_heading,
-        legacy_items,
-        "No se han seleccionado sistemas Windows antiguos para este informe.",
+    legacy_count = len(frozen.get("legacy_devices", []))
+    legacy_text = (
+        f"Se han identificado {legacy_count} equipos con versiones antiguas de Windows. "
+        "Se recomienda planificar su actualización a una versión con soporte."
+        if legacy_count
+        else "No se han seleccionado sistemas Windows antiguos para este informe."
     )
+    _insert_paragraph_after(legacy_heading, legacy_text)
 
     observations_heading = _find_paragraph(document, "Observaciones y conclusiones")
+    _set_section_spacing(observations_heading)
     report_date_anchor = _insert_paragraph_after(
         observations_heading,
         f"Fecha del informe: {_format_date(frozen.get('closed_at'))}",
@@ -79,6 +114,7 @@ def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: 
         _insert_paragraph_after(observations_anchor, str(frozen["conclusions"]))
 
     visits_heading = _find_paragraph(document, "Visitas realizadas a las instalaciones del cliente")
+    _set_section_spacing(visits_heading)
     visits = str(frozen.get("visits") or "No se han registrado visitas durante el periodo.")
     _insert_paragraph_after(visits_heading, visits)
     if frozen.get("prepared_by"):
@@ -126,26 +162,18 @@ def _insert_items_after(paragraph: Paragraph, items: list[str], empty_text: str)
         _insert_paragraph_after(anchor, item, "List Bullet")
 
 
-def _fill_alert_table(table, alerts: list[dict], offline_devices: list[dict]) -> None:
+def _fill_alert_table(table, alerts: list[dict]) -> None:
     _reset_table(table)
+    _set_table_headers(table, ("EQUIPO/NOMBRE", "PROBLEMA", "ESTADO", "FECHA Y HORA"))
     rows = [
         (
             item["device_name"],
-            item["title"],
-            _status_label(item.get("status")),
-            f"{item.get('alert_type') or 'Alerta'} · {_severity_label(item.get('severity'))}",
+            item.get("problem") or item["title"],
+            _incident_status(item.get("report_status")),
+            _incident_period(item),
         )
         for item in alerts
     ]
-    rows.extend(
-        (
-            item["device_name"],
-            "Equipo desconectado",
-            item.get("status") or "offline",
-            f"Última conexión: {_format_datetime(item.get('last_seen'))}",
-        )
-        for item in offline_devices
-    )
     if not rows:
         rows = [("-", "Sin incidencias seleccionadas", "-", "-")]
     for values in rows:
@@ -154,6 +182,7 @@ def _fill_alert_table(table, alerts: list[dict], offline_devices: list[dict]) ->
 
 def _fill_patch_table(table, patches: list[dict]) -> None:
     _reset_table(table)
+    _set_table_headers(table, ("EQUIPO/NOMBRE", "PARCHE/ACTUALIZACIÓN", "ESTADO"))
     rows = [
         (
             item["device_name"],
@@ -176,6 +205,49 @@ def _reset_table(table) -> None:
         header_properties.append(OxmlElement("w:tblHeader"))
 
 
+def _set_table_headers(table, values) -> None:
+    for cell, value in zip(table.rows[0].cells, values, strict=True):
+        cell.text = str(value)
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        for paragraph in cell.paragraphs:
+            paragraph.paragraph_format.space_after = Pt(0)
+            for run in paragraph.runs:
+                run.bold = True
+                run.font.size = Pt(8.5)
+
+
+def _clone_table_after(paragraph: Paragraph, source_table, headers, rows) -> Table:
+    table_element = deepcopy(source_table._tbl)
+    paragraph._p.addnext(table_element)
+    table = Table(table_element, paragraph._parent)
+    _reset_table(table)
+    _set_table_headers(table, headers)
+    for values in rows:
+        _add_table_row(table, values)
+    return table
+
+
+def _insert_subheading_before(paragraph: Paragraph, text: str) -> Paragraph:
+    element = OxmlElement("w:p")
+    paragraph._p.addprevious(element)
+    inserted = Paragraph(element, paragraph._parent)
+    inserted.style = "Normal"
+    inserted.paragraph_format.space_before = Pt(16)
+    inserted.paragraph_format.space_after = Pt(7)
+    inserted.paragraph_format.keep_with_next = True
+    run = inserted.add_run(text)
+    run.bold = True
+    run.font.size = Pt(12)
+    run.font.color.rgb = RGBColor(68, 114, 196)
+    return inserted
+
+
+def _set_section_spacing(paragraph: Paragraph) -> None:
+    paragraph.paragraph_format.space_before = Pt(24)
+    paragraph.paragraph_format.space_after = Pt(10)
+    paragraph.paragraph_format.keep_with_next = True
+
+
 def _add_table_row(table, values) -> None:
     row = table.add_row()
     row.height = None
@@ -194,7 +266,8 @@ def _insert_signature_before(paragraph: Paragraph, prepared_by: str) -> Paragrap
     inserted = Paragraph(element, paragraph._parent)
     inserted.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     inserted.paragraph_format.keep_with_next = True
-    inserted.paragraph_format.space_after = Pt(2)
+    inserted.paragraph_format.space_before = Pt(36)
+    inserted.paragraph_format.space_after = Pt(6)
     run = inserted.add_run(f"{prepared_by} · Técnico responsable")
     run.bold = True
     run.font.size = Pt(12)
@@ -325,13 +398,18 @@ def _make_body_header_inline(document: Document) -> None:
 
 
 def _executive_summary(frozen: dict) -> str:
+    reboot_text = (
+        "dato de reinicios pendientes no disponible"
+        if frozen.get("pending_reboots") is None
+        else f"{len(frozen.get('reboot_devices', []))} reinicios pendientes"
+    )
     return (
         f"El presente informe recoge la situación observada durante {frozen['period_label']} para "
-        f"{frozen['company_name']}. Se incluyen {len(frozen.get('alerts', []))} alertas, "
+        f"{frozen['company_name']}. Se incluyen {len(frozen.get('alerts', []))} incidencias, "
         f"{len(frozen.get('available_patches', []))} actualizaciones disponibles, "
         f"{len(frozen.get('applied_patches', []))} aplicadas durante el mes, "
         f"{len(frozen.get('offline_devices', []))} equipos desconectados, "
-        f"{len(frozen.get('reboot_devices', []))} reinicios pendientes y "
+        f"{reboot_text} y "
         f"{len(frozen.get('legacy_devices', []))} sistemas antiguos seleccionados por el técnico."
     )
 
@@ -359,6 +437,10 @@ def _format_datetime(value: str | None) -> str:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    madrid_offset = 2 if 4 <= parsed.month <= 10 else 1
+    parsed = parsed.astimezone(timezone(timedelta(hours=madrid_offset)))
     return parsed.strftime("%d/%m/%Y %H:%M")
 
 
@@ -377,12 +459,50 @@ def _format_date(value: str | None) -> str:
 
 
 def _patch_report_status(item: dict) -> str:
-    if item.get("report_status") == "applied":
-        applied_at = _format_date(item.get("no_longer_reported_at"))
-        return f"Aplicada ({applied_at})" if applied_at != "N/D" else "Aplicada"
-    if item.get("report_status") == "available":
-        return "Disponible"
+    status = item.get("report_status")
+    if status == "applied":
+        applied_at = _format_date(item.get("applied_at"))
+        return f"ACTUALIZADO ({applied_at})" if applied_at != "N/D" else "ACTUALIZADO"
+    labels = {
+        "available": "DISPONIBLE",
+        "update": "ACTUALIZAR",
+        "urgent": "URGENTE ACTUALIZAR",
+        "error": "ERROR DE ACTUALIZACIÓN",
+    }
+    if status in labels:
+        return labels[status]
     return item.get("provider_status") or "Sin estado"
+
+
+def _incident_status(value: str | None) -> str:
+    return "Falso positivo" if value == "false_positive" else "Problema"
+
+
+def _incident_period(item: dict) -> str:
+    start = _parse_madrid_datetime(item.get("created_at"))
+    if start is None:
+        return "N/D"
+    if int(item.get("occurrences") or 1) <= 1:
+        return start.strftime("%d/%m/%Y %H:%M:%S")
+    end = _parse_madrid_datetime(item.get("resolved_at"))
+    if end is None:
+        return start.strftime("%d/%m/%Y %H:%M")
+    if end.date() == start.date():
+        return f"{start:%d/%m/%Y %H:%M} a {end:%H:%M}"
+    return f"{start:%d/%m/%Y %H:%M} a {end:%d/%m/%Y %H:%M}"
+
+
+def _parse_madrid_datetime(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    madrid_offset = 2 if 4 <= parsed.month <= 10 else 1
+    return parsed.astimezone(timezone(timedelta(hours=madrid_offset)))
 
 
 def _safe_filename(value: str) -> str:

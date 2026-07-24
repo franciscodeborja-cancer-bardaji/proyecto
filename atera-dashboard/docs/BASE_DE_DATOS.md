@@ -91,8 +91,9 @@ Complementa al informe mensual con la seleccion realizada por el tecnico y el
 contenido congelado al cerrar el mes.
 
 * `report_id`: relacion uno a uno con `monthly_reports`.
-* `selection_json`: identificadores de alertas, parches y equipos elegidos
-  mientras el informe sigue en borrador.
+* `selection_json`: identificadores de incidencias agrupadas, parches y equipos
+  elegidos, clasificaciones, estados y fechas confirmadas de parches aplicados,
+  y reinicios introducidos por el tecnico mientras el informe sigue en borrador.
 * `frozen_data_json`: copia completa de los datos seleccionados y de los campos
   manuales en el momento del cierre.
 * `closed_at`: fecha y hora del cierre.

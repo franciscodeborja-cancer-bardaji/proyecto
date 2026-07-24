@@ -61,8 +61,8 @@
       <div><span>Alertas</span><strong>{{ report_data.alerts|length }}</strong></div>
       <div><span>Equipos afectados</span><strong>{{ report_data.affected_devices }}</strong></div>
       <div><span>Parches disponibles</span><strong>{{ report_data.available_patches|length }}</strong></div>
-      <div><span>Aplicados</span><strong>{{ report_data.applied_patches|length if is_closed else report_data.applied_patch_candidates|length }}</strong></div>
-      <div><span>Reinicios</span><strong>{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}</strong></div>
+      <div><span>{{ 'Aplicados' if is_closed else 'Candidatas a revisar' }}</span><strong>{{ report_data.applied_patches|length if is_closed else report_data.applied_patch_candidates|length }}</strong></div>
+      <div><span>Reinicios</span><strong>{% if is_closed %}{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}{% elif selection.manual_reboots %}{{ selection.manual_reboots|length }}{% else %}{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}{% endif %}</strong></div>
       <div><span>Desconectados</span><strong>{{ report_data.offline_devices|length }}</strong></div>
       <div><span>Sistemas antiguos</span><strong>{{ report_data.legacy_devices|length }}</strong></div>
     </section>
@@ -83,13 +83,20 @@
             <h3>Alertas del periodo</h3>
             {% if not is_closed %}<span>Seleccionables</span>{% endif %}
           </div>
+          {% if not is_closed %}<p class="report-summary">Los eventos repetidos del mismo equipo y problema se agrupan por día, como en el informe manual.</p>{% endif %}
           <p class="report-summary">Críticas: {{ report_data.alerts_by_severity.critical }} · Altas: {{ report_data.alerts_by_severity.high }} · Medias: {{ report_data.alerts_by_severity.medium }} · Bajas: {{ report_data.alerts_by_severity.low }}</p>
           <div class="report-list">
             {% for alert in report_data.alerts %}
-              <label class="selectable-report-item">
+              <div class="selectable-report-item report-item-with-controls">
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_alert_ids" value="{{ alert.id }}" {% if alert.id in selection.alert_ids %}checked{% endif %}>{% endif %}
-                <span><strong>{{ alert.device_name }}</strong><small>{{ alert.title }} · {{ alert.severity|severity_label }} · {{ alert.status|status_label }}</small></span>
-              </label>
+                <span><strong>{{ alert.device_name }}</strong><small>{{ alert.problem or alert.title }} · {{ alert.created_at|format_datetime }}{% if alert.occurrences > 1 %} · {{ alert.occurrences }} eventos agrupados{% endif %}</small></span>
+                {% if not is_closed %}
+                  <select class="form-select form-select-sm report-inline-select" name="alert_classification__{{ alert.id }}" aria-label="Clasificación de {{ alert.device_name }}">
+                    <option value="problem" {% if selection.alert_classifications.get(alert.id, 'problem') == 'problem' %}selected{% endif %}>Problema</option>
+                    <option value="false_positive" {% if selection.alert_classifications.get(alert.id) == 'false_positive' %}selected{% endif %}>Falso positivo</option>
+                  </select>
+                {% endif %}
+              </div>
             {% else %}<p class="empty-state">Sin alertas seleccionadas.</p>{% endfor %}
           </div>
         </section>
@@ -103,10 +110,19 @@
           <p class="report-summary">Actualizaciones que siguen disponibles al cerrar el informe.</p>
           <div class="report-list">
             {% for patch in report_data.available_patches %}
-              <label class="selectable-report-item">
+              <div class="selectable-report-item report-item-with-controls">
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_patch_ids" value="{{ patch.id }}" {% if patch.id in selection.patch_ids %}checked{% endif %}>{% endif %}
                 <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }} · {{ patch.provider_status }}</small></span>
-              </label>
+                {% if not is_closed %}
+                  {% set patch_state = selection.patch_statuses.get(patch.id, 'available') %}
+                  <select class="form-select form-select-sm report-inline-select" name="patch_status__{{ patch.id }}" aria-label="Estado de {{ patch.name }}">
+                    <option value="available" {% if patch_state == 'available' %}selected{% endif %}>Disponible</option>
+                    <option value="update" {% if patch_state == 'update' %}selected{% endif %}>Actualizar</option>
+                    <option value="urgent" {% if patch_state == 'urgent' %}selected{% endif %}>Urgente actualizar</option>
+                    <option value="error" {% if patch_state == 'error' %}selected{% endif %}>Error de actualización</option>
+                  </select>
+                {% endif %}
+              </div>
             {% else %}<p class="empty-state">Sin actualizaciones disponibles seleccionadas.</p>{% endfor %}
           </div>
 
@@ -117,10 +133,13 @@
           <div class="report-list">
             {% set applied_items = report_data.applied_patches if is_closed else report_data.applied_patch_candidates %}
             {% for patch in applied_items %}
-              <label class="selectable-report-item">
+              <div class="selectable-report-item report-item-with-controls">
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_applied_patch_ids" value="{{ patch.id }}" {% if patch.id in selection.applied_patch_ids %}checked{% endif %}>{% endif %}
-                <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }}{% if patch.no_longer_reported_at %} · Dejó de aparecer: {{ patch.no_longer_reported_at|format_datetime }}{% endif %}</small></span>
-              </label>
+                <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }}{% if not is_closed and patch.no_longer_reported_at %} · Dejó de aparecer: {{ patch.no_longer_reported_at|format_datetime }}{% endif %}{% if is_closed and patch.applied_at %} · Aplicada: {{ patch.applied_at }}{% endif %}</small></span>
+                {% if not is_closed %}
+                  <input class="form-control form-control-sm report-date-input" type="date" name="applied_patch_date__{{ patch.id }}" min="{{ selected_year }}-{{ '%02d'|format(selected_month) }}-01" max="{{ report_data.period_end_date }}" value="{{ selection.applied_patch_dates.get(patch.id, '') }}" aria-label="Fecha real de aplicación">
+                {% endif %}
+              </div>
             {% else %}<p class="empty-state">Sin actualizaciones aplicadas confirmadas.</p>{% endfor %}
           </div>
         </section>
@@ -138,15 +157,20 @@
         </section>
 
         <section class="report-section">
-          <div class="report-section-heading"><h3>Reinicios pendientes</h3>{% if not is_closed %}<span>Seleccionables</span>{% endif %}</div>
+          <div class="report-section-heading"><h3>Reinicios pendientes</h3>{% if not is_closed %}<span>Confirmación técnica</span>{% endif %}</div>
           <div class="report-list">
             {% for device in report_data.reboot_devices %}
               <label class="selectable-report-item">
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_reboot_device_ids" value="{{ device.device_id }}" {% if device.device_id in selection.reboot_device_ids %}checked{% endif %}>{% endif %}
-                <span><strong>{{ device.device_name }}</strong><small>Reinicio pendiente detectado en el periodo.</small></span>
+                <span><strong>{{ device.device_name }}</strong><small>{% if device.source == 'manual' %}{{ device.reboot_date or 'Sin fecha' }} · {{ device.status }}{% if device.observations %} · {{ device.observations }}{% endif %}{% else %}Reinicio pendiente detectado en el periodo.{% endif %}</small></span>
               </label>
-            {% else %}<p class="empty-state">No hay reinicios pendientes seleccionados.</p>{% endfor %}
+            {% else %}<p class="empty-state">Atera no facilita este dato para los equipos de esta empresa.</p>{% endfor %}
           </div>
+          {% if not is_closed %}
+            <label class="form-label mt-3" for="manual_reboots_text">Reinicios confirmados por el técnico</label>
+            <p class="report-summary">Una fila por equipo: EQUIPO | FECHA | ESTADO | OBSERVACIONES. La fecha admite AAAA-MM-DD o DD/MM/AAAA.</p>
+            <textarea class="form-control report-structured-text" id="manual_reboots_text" name="manual_reboots_text" rows="6" placeholder="PC-01 | 2026-07-15 | Pendiente de reinicio | Confirmado durante la revisión">{{ selection.manual_reboots_text }}</textarea>
+          {% endif %}
         </section>
 
         <section class="report-section report-section-wide">

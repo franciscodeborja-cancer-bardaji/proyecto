@@ -723,6 +723,21 @@ body {
   display: block;
 }
 
+.report-item-with-controls > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.report-inline-select {
+  flex: 0 0 180px;
+  width: 180px;
+}
+
+.report-date-input {
+  flex: 0 0 150px !important;
+  width: 150px;
+}
+
 .selectable-report-item small,
 .report-section-heading > span {
   color: var(--muted);

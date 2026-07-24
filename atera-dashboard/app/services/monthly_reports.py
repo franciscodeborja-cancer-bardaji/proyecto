@@ -1,4 +1,6 @@
 import json
+import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -40,32 +42,82 @@ class ReportClosedError(ValueError):
 @dataclass
 class ReportSelection:
     alert_ids: set[str] = field(default_factory=set)
+    alert_classifications: dict[str, str] = field(default_factory=dict)
     patch_ids: set[str] = field(default_factory=set)
+    patch_statuses: dict[str, str] = field(default_factory=dict)
     applied_patch_ids: set[str] = field(default_factory=set)
+    applied_patch_dates: dict[str, str] = field(default_factory=dict)
     offline_device_ids: set[str] = field(default_factory=set)
     legacy_device_ids: set[str] = field(default_factory=set)
     reboot_device_ids: set[str] = field(default_factory=set)
+    manual_reboots: list[dict[str, str]] = field(default_factory=list)
 
-    def to_dict(self) -> dict[str, list[str]]:
+    def to_dict(self) -> dict:
         return {
             "alert_ids": sorted(self.alert_ids),
+            "alert_classifications": self.alert_classifications,
             "patch_ids": sorted(self.patch_ids),
+            "patch_statuses": self.patch_statuses,
             "applied_patch_ids": sorted(self.applied_patch_ids),
+            "applied_patch_dates": self.applied_patch_dates,
             "offline_device_ids": sorted(self.offline_device_ids),
             "legacy_device_ids": sorted(self.legacy_device_ids),
             "reboot_device_ids": sorted(self.reboot_device_ids),
+            "manual_reboots": self.manual_reboots,
         }
+
+    @property
+    def manual_reboots_text(self) -> str:
+        return "\n".join(
+            " | ".join(
+                (
+                    item.get("device_name", ""),
+                    item.get("reboot_date", ""),
+                    item.get("status", ""),
+                    item.get("observations", ""),
+                )
+            ).rstrip(" |")
+            for item in self.manual_reboots
+        )
 
     @classmethod
     def from_dict(cls, value: dict | None) -> "ReportSelection":
         source = value or {}
+        applied_patch_ids = set(source.get("applied_patch_ids", []))
+        if "applied_patch_dates" not in source:
+            applied_patch_ids = set()
         return cls(
             alert_ids=set(source.get("alert_ids", [])),
+            alert_classifications={
+                str(key): str(value)
+                for key, value in source.get("alert_classifications", {}).items()
+                if value in {"problem", "false_positive"}
+            },
             patch_ids=set(source.get("patch_ids", [])),
-            applied_patch_ids=set(source.get("applied_patch_ids", [])),
+            patch_statuses={
+                str(key): str(value)
+                for key, value in source.get("patch_statuses", {}).items()
+                if value in {"available", "update", "urgent", "error"}
+            },
+            applied_patch_ids=applied_patch_ids,
+            applied_patch_dates={
+                str(key): str(value)
+                for key, value in source.get("applied_patch_dates", {}).items()
+                if value
+            },
             offline_device_ids=set(source.get("offline_device_ids", [])),
             legacy_device_ids=set(source.get("legacy_device_ids", [])),
             reboot_device_ids=set(source.get("reboot_device_ids", [])),
+            manual_reboots=[
+                {
+                    "device_name": str(item.get("device_name", "")).strip(),
+                    "reboot_date": str(item.get("reboot_date", "")).strip(),
+                    "status": str(item.get("status", "")).strip(),
+                    "observations": str(item.get("observations", "")).strip(),
+                }
+                for item in source.get("manual_reboots", [])
+                if isinstance(item, dict) and str(item.get("device_name", "")).strip()
+            ],
         )
 
 
@@ -88,6 +140,23 @@ class MonthlyReportData:
     pending_reboots: int | None = None
     snapshot_days: int = 0
     expected_snapshot_days: int = 0
+    period_end_date: str = ""
+
+
+@dataclass
+class ReportIncident:
+    id: str
+    member_ids: list[str]
+    device_id: str | None
+    device_name: str
+    alert_type: str
+    title: str
+    problem: str
+    severity: str
+    status: str
+    created_at: datetime
+    resolved_at: datetime | None
+    occurrences: int
 
 
 def validate_period(year: int, month: int) -> None:
@@ -116,7 +185,16 @@ def get_report_selection(
     content = get_report_content(db, report)
     if content and content.selection_json:
         try:
-            return ReportSelection.from_dict(json.loads(content.selection_json))
+            selection = ReportSelection.from_dict(json.loads(content.selection_json))
+            current_alert_ids = {item.id for item in data.alerts}
+            # Las primeras versiones guardaban IDs de eventos Atera. Desde que
+            # el informe agrupa por equipo, problema y dia se usan IDs de
+            # incidencia. Si no coincide ninguno, migramos la seleccion al
+            # conjunto actual para no dejar el informe vacio tras el backfill.
+            if selection.alert_ids and not selection.alert_ids.intersection(current_alert_ids):
+                selection.alert_ids = current_alert_ids
+                selection.alert_classifications = {}
+            return selection
         except (TypeError, ValueError):
             pass
     return default_report_selection(data)
@@ -181,6 +259,8 @@ def close_monthly_report(
 ) -> dict:
     if report.status == "closed":
         raise ReportClosedError("El informe ya está cerrado")
+    _validate_applied_patch_dates(report, selection)
+    _validate_manual_reboot_dates(report, selection)
     frozen = _freeze_data(report, company_name, data, selection)
     content = get_report_content(db, report)
     if content is None:
@@ -235,16 +315,23 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
 
     alert_date = or_(
         and_(AlertModel.created_at_atera >= start_utc, AlertModel.created_at_atera < end_utc),
-        and_(AlertModel.first_seen_at >= start_utc, AlertModel.first_seen_at < end_utc),
+        and_(
+            AlertModel.created_at_atera.is_(None),
+            AlertModel.first_seen_at >= start_utc,
+            AlertModel.first_seen_at < end_utc,
+        ),
     )
-    alerts = list(
+    raw_alerts = list(
         db.scalars(
             select(AlertModel)
             .where(AlertModel.company_id == company_id, alert_date)
             .order_by(AlertModel.created_at_atera.desc(), AlertModel.first_seen_at.desc())
         ).all()
     )
-    alerts = [item for item in alerts if item.title.strip().casefold() != HIDDEN_ALERT_TITLE]
+    raw_alerts = [
+        item for item in raw_alerts if item.title.strip().casefold() != HIDDEN_ALERT_TITLE
+    ]
+    alerts = _group_report_incidents(raw_alerts, year, month)
 
     patches = list(
         db.scalars(
@@ -329,6 +416,7 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
         pending_reboots=sum(1 for value in known_reboots if value) if known_reboots else None,
         snapshot_days=len({item.snapshot_date for item in snapshots}),
         expected_snapshot_days=expected_snapshot_days,
+        period_end_date=(end_date - timedelta(days=1)).isoformat(),
     )
 
 
@@ -338,14 +426,32 @@ def _freeze_data(
     data: MonthlyReportData,
     selection: ReportSelection,
 ) -> dict:
-    alerts = [_alert_to_dict(item) for item in data.alerts if item.id in selection.alert_ids]
+    alerts = [
+        _alert_to_dict(
+            item,
+            report_status=selection.alert_classifications.get(item.id, "problem"),
+        )
+        for item in data.alerts
+        if item.id in selection.alert_ids
+    ]
     patches = []
     for item in data.patches:
         if item.is_active and item.id in selection.patch_ids:
-            patches.append(_patch_to_dict(item, report_status="available"))
+            patches.append(
+                _patch_to_dict(
+                    item,
+                    report_status=selection.patch_statuses.get(item.id, "available"),
+                )
+            )
         elif not item.is_active and item.id in selection.applied_patch_ids:
-            patches.append(_patch_to_dict(item, report_status="applied"))
-    available_patches = [item for item in patches if item["report_status"] == "available"]
+            patches.append(
+                _patch_to_dict(
+                    item,
+                    report_status="applied",
+                    applied_at=selection.applied_patch_dates.get(item.id),
+                )
+            )
+    available_patches = [item for item in patches if item["report_status"] != "applied"]
     applied_patches = [item for item in patches if item["report_status"] == "applied"]
     offline = [
         _device_to_dict(item) for item in data.offline_devices if item.device_id in selection.offline_device_ids
@@ -356,6 +462,17 @@ def _freeze_data(
     reboots = [
         _device_to_dict(item) for item in data.reboot_devices if item.device_id in selection.reboot_device_ids
     ]
+    reboots.extend(
+        {
+            "device_id": None,
+            "device_name": item["device_name"],
+            "reboot_date": item.get("reboot_date"),
+            "status": item.get("status") or "Pendiente de reinicio",
+            "observations": item.get("observations") or "",
+            "source": "manual",
+        }
+        for item in selection.manual_reboots
+    )
     severity_counts = {key: 0 for key in ("critical", "high", "medium", "low", "unknown")}
     for alert in alerts:
         severity = alert["severity"] if alert["severity"] in severity_counts else "unknown"
@@ -386,27 +503,43 @@ def _freeze_data(
         "patches_by_status": patch_counts,
         "total_devices": data.total_devices,
         "affected_devices": len({item["device_id"] or item["device_name"] for item in alerts}),
-        "pending_reboots": len(reboots),
+        "pending_reboots": (
+            len(reboots)
+            if reboots or data.pending_reboots is not None
+            else None
+        ),
         "snapshot_days": data.snapshot_days,
         "expected_snapshot_days": data.expected_snapshot_days,
     }
 
 
-def _alert_to_dict(item: AlertModel) -> dict:
+def _alert_to_dict(item, *, report_status: str = "problem") -> dict:
+    created_at = getattr(item, "created_at", None)
+    if isinstance(item, AlertModel):
+        created_at = item.created_at_atera or item.first_seen_at
     return {
         "id": item.id,
+        "member_ids": list(getattr(item, "member_ids", [item.id])),
         "device_id": item.device_id,
         "device_name": item.device_name,
         "alert_type": item.alert_type,
         "title": item.title,
+        "problem": getattr(item, "problem", item.title),
         "severity": item.severity,
         "status": item.status,
-        "created_at": _iso(item.created_at_atera or item.first_seen_at),
-        "last_seen_at": _iso(item.last_seen_at),
+        "report_status": report_status,
+        "created_at": _iso(created_at),
+        "resolved_at": _iso(getattr(item, "resolved_at", None) or getattr(item, "resolved_at_atera", None)),
+        "occurrences": int(getattr(item, "occurrences", 1)),
     }
 
 
-def _patch_to_dict(item: DevicePatchModel, *, report_status: str) -> dict:
+def _patch_to_dict(
+    item: DevicePatchModel,
+    *,
+    report_status: str,
+    applied_at: str | None = None,
+) -> dict:
     return {
         "id": item.id,
         "device_id": item.device_id,
@@ -416,6 +549,7 @@ def _patch_to_dict(item: DevicePatchModel, *, report_status: str) -> dict:
         "patch_class": item.patch_class,
         "provider_status": item.provider_status,
         "report_status": report_status,
+        "applied_at": applied_at,
         "is_active": item.is_active,
         "first_seen_at": _iso(item.first_seen_at),
         "last_seen_at": _iso(item.last_seen_at),
@@ -429,6 +563,7 @@ def _device_to_dict(item: DeviceDailySnapshotModel) -> dict:
         "device_name": item.device_name,
         "status": item.status,
         "last_seen": _iso(item.last_seen),
+        "last_reboot_at": _iso(item.last_reboot_at),
         "pending_reboot": item.pending_reboot,
         "pending_patches": item.pending_patches,
         "os": item.os,
@@ -475,3 +610,187 @@ def _is_legacy_windows(os_name: str | None, os_version: str | None) -> bool:
         "server 2003",
     )
     return any(marker in value for marker in legacy_markers)
+
+
+def _group_report_incidents(
+    alerts: list[AlertModel], year: int, month: int
+) -> list[ReportIncident]:
+    timezone_local = _madrid_timezone(month)
+    groups: dict[tuple[str, str, date], list[AlertModel]] = {}
+    for alert in alerts:
+        created = alert.created_at_atera or alert.first_seen_at
+        local_day = _as_utc(created).astimezone(timezone_local).date()
+        key = (alert.device_name.casefold(), alert.title.casefold(), local_day)
+        groups.setdefault(key, []).append(alert)
+
+    incidents: list[ReportIncident] = []
+    for (_, _, local_day), members in groups.items():
+        members.sort(key=lambda item: item.created_at_atera or item.first_seen_at)
+        first = members[0]
+        created_at = min(item.created_at_atera or item.first_seen_at for item in members)
+        resolved_values = [item.resolved_at_atera for item in members if item.resolved_at_atera]
+        has_open = any(item.status == "open" for item in members)
+        resolved_at = None if has_open else (max(resolved_values) if resolved_values else None)
+        severity = max(
+            (item.severity for item in members),
+            key=lambda value: {"unknown": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}.get(value, 0),
+        )
+        digest = hashlib.sha256(
+            "\x1f".join(
+                (first.company_id, first.device_name.casefold(), first.title.casefold(), local_day.isoformat())
+            ).encode("utf-8")
+        ).hexdigest()[:32]
+        incidents.append(
+            ReportIncident(
+                id=f"incident_{digest}",
+                member_ids=[item.id for item in members],
+                device_id=first.device_id,
+                device_name=first.device_name,
+                alert_type=first.alert_type,
+                title=first.title,
+                problem=_incident_problem(members),
+                severity=severity,
+                status="open" if has_open else "resolved",
+                created_at=created_at,
+                resolved_at=resolved_at,
+                occurrences=len(members),
+            )
+        )
+    return sorted(incidents, key=lambda item: (item.created_at, item.device_name.casefold()))
+
+
+def _incident_problem(alerts: list[AlertModel]) -> str:
+    messages = []
+    for alert in alerts:
+        try:
+            payload = json.loads(alert.raw_json or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        messages.append(str(payload.get("AlertMessage") or payload.get("alertMessage") or ""))
+
+    title = alerts[0].title
+    title_normalized = title.casefold()
+    if "memoria" in title_normalized:
+        values = _percentages(messages, r"uso de memoria\s+([0-9]+(?:[.,][0-9]+)?)%")
+        return _metric_problem("Memoria", values)
+    if "disco" in title_normalized and "temperatura" not in title_normalized:
+        values = _percentages(messages, r"uso del disco\s*\([^)]*\)\s+([0-9]+(?:[.,][0-9]+)?)%")
+        drive = re.search(r"\(([^)]+)\)", title)
+        label = f"Disco ({drive.group(1).strip()})" if drive else "Disco"
+        return _metric_problem(label, values)
+    if "cpu" in title_normalized:
+        values = _percentages(messages, r"carga de la cpu\s+([0-9]+(?:[.,][0-9]+)?)%")
+        return _metric_problem("CPU", values)
+    if "temperatura" in title_normalized:
+        values = _percentages(messages, r"temperatura[^0-9]*([0-9]+(?:[.,][0-9]+)?)")
+        return _metric_problem("Temperatura del disco", values, suffix="ºC")
+    if "inicio de sesi" in title_normalized:
+        for message in messages:
+            match = re.search(r"([0-9]+)\s+intentos?", message, flags=re.IGNORECASE)
+            if match:
+                return f"{match.group(1)} intentos de inicio de sesión fallidos"
+    return title
+
+
+def _percentages(messages: list[str], pattern: str) -> list[float]:
+    values: list[float] = []
+    for message in messages:
+        match = re.search(pattern, message, flags=re.IGNORECASE)
+        if match:
+            try:
+                values.append(float(match.group(1).replace(",", ".")))
+            except ValueError:
+                pass
+    return values
+
+
+def _metric_problem(label: str, values: list[float], *, suffix: str = "%") -> str:
+    if not values:
+        return label
+    low, high = min(values), max(values)
+    if len(values) > 1 and high - low >= 0.5:
+        return f"{label} {high:.0f}-{low:.0f}{suffix}"
+    return f"{label} {values[0]:.2f}{suffix}"
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _madrid_timezone(month: int):
+    try:
+        return ZoneInfo("Europe/Madrid")
+    except ZoneInfoNotFoundError:
+        return timezone(timedelta(hours=_madrid_month_start_offset(month)))
+
+
+def _validate_applied_patch_dates(
+    report: MonthlyReportModel, selection: ReportSelection
+) -> None:
+    for patch_id in selection.applied_patch_ids:
+        value = selection.applied_patch_dates.get(patch_id)
+        if not value:
+            raise ValueError(
+                "Indica la fecha real de cada actualizacion marcada como aplicada."
+            )
+        try:
+            applied_date = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError(
+                "La fecha de aplicacion de una actualizacion no es valida."
+            ) from exc
+        if applied_date.year != report.report_year or applied_date.month != report.report_month:
+            raise ValueError(
+                "Las actualizaciones aplicadas deben tener una fecha dentro del mes del informe."
+            )
+
+
+def parse_manual_reboots(value: str) -> list[dict[str, str]]:
+    """Convierte las filas copiables del formulario en datos estructurados."""
+    rows: list[dict[str, str]] = []
+    for line_number, raw_line in enumerate(value.splitlines(), start=1):
+        if not raw_line.strip():
+            continue
+        columns = [part.strip() for part in raw_line.split("|", 3)]
+        columns.extend([""] * (4 - len(columns)))
+        device_name, reboot_date, status, observations = columns
+        if not device_name:
+            raise ValueError(f"Falta el nombre del equipo en el reinicio de la linea {line_number}.")
+        if reboot_date:
+            reboot_date = _normalize_manual_date(reboot_date, line_number)
+        rows.append(
+            {
+                "device_name": device_name,
+                "reboot_date": reboot_date,
+                "status": status or "Pendiente de reinicio",
+                "observations": observations,
+            }
+        )
+    if len(rows) > 500:
+        raise ValueError("No se pueden registrar mas de 500 reinicios en un informe.")
+    return rows
+
+
+def _normalize_manual_date(value: str, line_number: int) -> str:
+    for pattern in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(value, pattern).date().isoformat()
+        except ValueError:
+            pass
+    raise ValueError(
+        f"La fecha del reinicio de la linea {line_number} debe usar AAAA-MM-DD o DD/MM/AAAA."
+    )
+
+
+def _validate_manual_reboot_dates(
+    report: MonthlyReportModel, selection: ReportSelection
+) -> None:
+    for item in selection.manual_reboots:
+        value = item.get("reboot_date")
+        if not value:
+            continue
+        reboot_date = date.fromisoformat(value)
+        if reboot_date.year != report.report_year or reboot_date.month != report.report_month:
+            raise ValueError(
+                "Los reinicios manuales deben tener una fecha dentro del mes del informe."
+            )

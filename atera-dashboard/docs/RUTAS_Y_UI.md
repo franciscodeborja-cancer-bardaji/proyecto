@@ -46,13 +46,16 @@ Proporciona endpoints para descargar datos directamente en formato CSV (útil pa
     Word a partir de `empresa.mes.202X.docx`. Solo esta disponible cuando el mes
     esta cerrado y utiliza exclusivamente los datos congelados.
 
-La seleccion permite incluir o excluir alertas, parches, equipos desconectados,
-reinicios pendientes y sistemas Windows antiguos. `Machine Status Unknown` no
-se ofrece como incidencia seleccionable.
+La seleccion permite incluir o excluir incidencias agrupadas por equipo,
+problema y dia, parches, equipos desconectados, reinicios pendientes y sistemas
+Windows antiguos. Cada incidencia se puede clasificar como problema o falso
+positivo. `Machine Status Unknown` no se ofrece como incidencia seleccionable.
 
 Los parches aparecen en dos grupos. Los disponibles se seleccionan por defecto.
 Los que dejaron de aparecer durante el mes se muestran sin seleccionar y solo
-se presentan como aplicados cuando el tecnico los confirma manualmente.
+se presentan como aplicados cuando el tecnico los confirma manualmente y anota
+la fecha real de aplicacion. Los reinicios que Atera no expone se pueden anadir
+como filas estructuradas confirmadas por el tecnico.
 
 ## Interfaz de Usuario y Plantillas (`app/templates/`)
 

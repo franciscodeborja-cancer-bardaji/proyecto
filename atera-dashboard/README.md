@@ -28,7 +28,8 @@ Si eres un desarrollador que necesita mantener este código, entender cómo func
 - Pendientes de accion calculados por criticidad, recurrencia, disponibilidad, parches y reinicios.
 - Exportaciones CSV de alertas, alertas agrupadas, resumen de empresas y sincronizaciones.
 
-No hay revision manual, formularios por alerta, tickets, Word, IA, React ni autenticacion.
+No hay tickets, IA, React ni autenticacion. La revision mensual y la generacion
+de Word se realizan desde el formulario comun de informes.
 Hay sincronizacion y copia de SQLite ejecutables por consola y registrables como tarea diaria de Windows.
 
 ## Instalacion y arranque
@@ -94,10 +95,16 @@ el Word generado a partir de `../empresa.mes.202X.docx`. Si llegan datos nuevos,
 el informe se puede reabrir, actualizar y cerrar de nuevo para generar otra
 version del mismo mes.
 
+Las alertas repetidas del mismo equipo y problema se agrupan por dia. Los
+equipos sin conexion se muestran en una tabla independiente y nunca se mezclan
+con las incidencias.
+
 Los parches se separan entre disponibles y posibles aplicaciones. Como Atera
 solo informa de que un parche ha dejado de aparecer entre los disponibles, el
-tecnico debe marcarlo expresamente antes de que el informe lo presente como
-aplicado durante el mes.
+tecnico debe marcarlo expresamente e indicar la fecha real antes de que el
+informe lo presente como aplicado durante el mes. Atera tampoco facilita el
+indicador de reinicio pendiente para estas empresas; el formulario permite
+registrar las filas confirmadas por el tecnico sin inventar ese dato.
 
 ## Fases futuras
 

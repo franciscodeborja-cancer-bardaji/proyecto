@@ -19,6 +19,7 @@ from app.services.monthly_reports import (
     get_monthly_report,
     get_report_content,
     get_report_selection,
+    parse_manual_reboots,
     reopen_monthly_report,
     save_monthly_report,
     validate_period,
@@ -102,6 +103,7 @@ async def reports_index(
 
 @router.post("/{company_id}/{year}/{month}")
 async def update_report(
+    request: Request,
     company_id: str,
     year: int,
     month: int,
@@ -110,6 +112,7 @@ async def update_report(
     visits: str = Form(default=""),
     observations: str = Form(default=""),
     conclusions: str = Form(default=""),
+    manual_reboots_text: str = Form(default=""),
     selected_alert_ids: list[str] = Form(default=[]),
     selected_patch_ids: list[str] = Form(default=[]),
     selected_applied_patch_ids: list[str] = Form(default=[]),
@@ -121,15 +124,37 @@ async def update_report(
     company = db.get(CompanyModel, company_id)
     if company is None:
         raise HTTPException(status_code=404, detail="Empresa no encontrada")
-    selection = ReportSelection(
-        alert_ids=set(selected_alert_ids),
-        patch_ids=set(selected_patch_ids),
-        applied_patch_ids=set(selected_applied_patch_ids),
-        offline_device_ids=set(selected_offline_device_ids),
-        legacy_device_ids=set(selected_legacy_device_ids),
-        reboot_device_ids=set(selected_reboot_device_ids),
+    form_data = await request.form()
+    alert_classifications = _dynamic_form_values(
+        form_data, "alert_classification__", {"problem", "false_positive"}
+    )
+    patch_statuses = _dynamic_form_values(
+        form_data, "patch_status__", {"available", "update", "urgent", "error"}
+    )
+    applied_patch_dates = _dynamic_form_values(
+        form_data, "applied_patch_date__"
     )
     try:
+        selection = ReportSelection(
+            alert_ids=set(selected_alert_ids),
+            alert_classifications={
+                key: value for key, value in alert_classifications.items() if key in selected_alert_ids
+            },
+            patch_ids=set(selected_patch_ids),
+            patch_statuses={
+                key: value for key, value in patch_statuses.items() if key in selected_patch_ids
+            },
+            applied_patch_ids=set(selected_applied_patch_ids),
+            applied_patch_dates={
+                key: value
+                for key, value in applied_patch_dates.items()
+                if key in selected_applied_patch_ids
+            },
+            offline_device_ids=set(selected_offline_device_ids),
+            legacy_device_ids=set(selected_legacy_device_ids),
+            reboot_device_ids=set(selected_reboot_device_ids),
+            manual_reboots=parse_manual_reboots(manual_reboots_text),
+        )
         if action == "reopen":
             report = get_monthly_report(db, company_id, year, month)
             if report is None:
@@ -164,6 +189,22 @@ async def update_report(
         f"/reports?company_id={quote(company_id, safe='')}&year={year}&month={month}&{query_result}"
     )
     return RedirectResponse(location, status_code=303)
+
+
+def _dynamic_form_values(
+    form_data,
+    prefix: str,
+    allowed: set[str] | None = None,
+) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for key, value in form_data.multi_items():
+        if not key.startswith(prefix):
+            continue
+        item_id = key.removeprefix(prefix)
+        text = str(value).strip()
+        if item_id and text and (allowed is None or text in allowed):
+            values[item_id] = text
+    return values
 
 
 @router.get("/{company_id}/{year}/{month}/word")
