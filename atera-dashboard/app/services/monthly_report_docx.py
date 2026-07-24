@@ -441,9 +441,8 @@ def _patch_report_status(item: dict) -> str:
         applied_at = format_report_date(item.get("applied_at"))
         return f"ACTUALIZADO ({applied_at})" if applied_at != "N/D" else "ACTUALIZADO"
     labels = {
-        # Compatibilidad con borradores antiguos: ya no mostramos el estado
-        # plano DISPONIBLE; ambos valores implican una actuacion pendiente.
-        "available": "URGENTE ACTUALIZAR",
+        "available": "DISPONIBLE",
+        # Compatibilidad con el antiguo valor intermedio.
         "update": "URGENTE ACTUALIZAR",
         "urgent": "URGENTE ACTUALIZAR",
         "error": "ERROR DE ACTUALIZACIÓN",

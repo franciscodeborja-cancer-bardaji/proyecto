@@ -43,6 +43,7 @@ MONTH_NAMES_ES = (
     "diciembre",
 )
 HIDDEN_ALERT_TITLE = "machine status unknown"
+PATCH_STATUS_POLICY_VERSION = 2
 
 
 class ReportClosedError(ValueError):
@@ -68,6 +69,7 @@ class ReportSelection:
             "alert_classifications": self.alert_classifications,
             "patch_ids": sorted(self.patch_ids),
             "patch_statuses": self.patch_statuses,
+            "patch_status_policy_version": PATCH_STATUS_POLICY_VERSION,
             "applied_patch_ids": sorted(self.applied_patch_ids),
             "applied_patch_dates": self.applied_patch_dates,
             "offline_device_ids": sorted(self.offline_device_ids),
@@ -96,6 +98,19 @@ class ReportSelection:
         applied_patch_ids = set(source.get("applied_patch_ids", []))
         if "applied_patch_dates" not in source:
             applied_patch_ids = set()
+        patch_statuses = {
+            str(key): str(item_value)
+            for key, item_value in source.get("patch_statuses", {}).items()
+            if item_value in {"available", "update", "urgent", "error", "applied"}
+        }
+        if int(source.get("patch_status_policy_version") or 0) < PATCH_STATUS_POLICY_VERSION:
+            # La version anterior proponia urgencia automaticamente. Se
+            # neutralizan solo esos valores heredados; error y actualizado se
+            # mantienen porque pudieron ser confirmaciones reales.
+            patch_statuses = {
+                key: "available" if item_value in {"urgent", "update"} else item_value
+                for key, item_value in patch_statuses.items()
+            }
         return cls(
             alert_ids=set(source.get("alert_ids", [])),
             alert_classifications={
@@ -104,11 +119,7 @@ class ReportSelection:
                 if value in {"problem", "false_positive"}
             },
             patch_ids=set(source.get("patch_ids", [])),
-            patch_statuses={
-                str(key): str(value)
-                for key, value in source.get("patch_statuses", {}).items()
-                if value in {"available", "update", "urgent", "error", "applied"}
-            },
+            patch_statuses=patch_statuses,
             applied_patch_ids=applied_patch_ids,
             applied_patch_dates={
                 str(key): str(value)

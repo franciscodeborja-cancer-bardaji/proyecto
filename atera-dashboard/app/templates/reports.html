@@ -114,11 +114,12 @@
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_patch_ids" value="{{ patch.id }}" {% if patch.id in selection.patch_ids %}checked{% endif %}>{% endif %}
                 <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }} · {{ patch.provider_status }}</small></span>
                 {% if not is_closed %}
-                  {% set patch_state = selection.patch_statuses.get(patch.id, 'urgent') %}
+                  {% set patch_state = selection.patch_statuses.get(patch.id, 'available') %}
                   <select class="form-select form-select-sm report-inline-select" name="patch_status__{{ patch.id }}" aria-label="Estado de {{ patch.name }}">
-                    <option value="applied" {% if patch_state == 'applied' %}selected{% endif %}>Actualizado</option>
+                    <option value="available" {% if patch_state == 'available' %}selected{% endif %}>Disponible</option>
                     <option value="urgent" {% if patch_state == 'urgent' %}selected{% endif %}>Urgente actualizar</option>
                     <option value="error" {% if patch_state == 'error' %}selected{% endif %}>Error de actualización</option>
+                    <option value="applied" {% if patch_state == 'applied' %}selected{% endif %}>Actualizado</option>
                   </select>
                 {% endif %}
               </div>

@@ -37,37 +37,6 @@ MINOR_HARDWARE_MARKERS = (
 )
 CRITICAL_MARKERS = ("critical", "critica", "critico", "urgente", "security", "seguridad")
 
-PATCH_STATUS_RULES: dict[str, set[str]] = {
-    "urgent": {
-        "available",
-        "missing",
-        "needed",
-        "not installed",
-        "notinstalled",
-        "pending",
-        "required",
-    },
-    "applied": {
-        "applied",
-        "complete",
-        "completed",
-        "installed",
-        "success",
-        "succeeded",
-        "up to date",
-        "updated",
-    },
-    "error": {
-        "error",
-        "failed",
-        "failure",
-        "install failed",
-        "installation failed",
-        "unsuccessful",
-    },
-}
-
-
 def normalize_rule_text(value: object) -> str:
     """Normaliza mayusculas y acentos sin alterar el texto que se mostrara."""
     decomposed = unicodedata.normalize("NFKD", str(value or ""))
@@ -113,22 +82,13 @@ def patch_sort_key(patch: PatchLike) -> tuple[int, int, str, str]:
 
 
 def infer_patch_report_status(patch: PatchLike) -> str:
-    """Mapea el estado de la fuente a los tres resultados del informe.
+    """Usa un estado neutro hasta que el tecnico confirme otra decision.
 
-    Un parche que sigue pendiente se considera urgente; si la fuente confirma
-    instalacion se marca actualizado y los estados de fallo se conservan como
-    error. Los textos desconocidos se tratan de forma conservadora como
-    pendientes urgentes.
+    El valor del proveedor se conserva en los datos para consulta, pero no se
+    interpreta automaticamente: ``urgente``, ``error`` y ``actualizado`` son
+    decisiones explicitas del tecnico en el borrador.
     """
-    status = normalize_rule_text(patch.provider_status)
-    if any(status == item or item in status for item in PATCH_STATUS_RULES["error"]):
-        return "error"
-    # Se comprueba antes de "installed" para no confundir "not installed".
-    if any(status == item or item in status for item in PATCH_STATUS_RULES["urgent"]):
-        return "urgent"
-    if any(status == item or item in status for item in PATCH_STATUS_RULES["applied"]):
-        return "applied"
-    return "urgent"
+    return "available"
 
 
 def _patch_search_text(patch: PatchLike) -> str:

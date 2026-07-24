@@ -821,7 +821,7 @@ class Phase3Tests(unittest.TestCase):
         self.assertEqual(document.tables[2].rows[1].cells[0].text, "PC-REBOOT")
         self.assertEqual(document.tables[2].rows[1].cells[1].text, "17/07/2026")
         self.assertEqual(document.tables[2].rows[1].cells[2].text, "Programado")
-        self.assertEqual(document.tables[3].rows[1].cells[2].text, "URGENTE ACTUALIZAR")
+        self.assertEqual(document.tables[3].rows[1].cells[2].text, "DISPONIBLE")
         self.assertEqual(document.tables[3].rows[2].cells[2].text, "ACTUALIZADO (18/07/2026)")
         self.assertTrue(any(p.text == "Fecha del informe: 23/07/2026" for p in document.paragraphs))
         signature = next(p for p in document.paragraphs if p.text == "Técnico · Técnico responsable")

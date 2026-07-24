@@ -118,9 +118,9 @@ Los bloques de alertas, parches disponibles, aplicaciones candidatas, equipos
 desconectados y sistemas antiguos incluyen un control para seleccionar o
 deseleccionar todas sus filas de una vez.
 
-La tabla de parches prioriza KB y seguridad, descarta drivers menores de Intel,
-Realtek y similares salvo que sean criticos, y traduce el estado de la fuente a
-`ACTUALIZADO`, `URGENTE ACTUALIZAR` o `ERROR DE ACTUALIZACION`. Todas las horas
+La tabla de parches prioriza KB y seguridad y descarta drivers menores de Intel
+y Realtek salvo que sean criticos. El estado inicial es `DISPONIBLE`; el tecnico
+puede cambiarlo a `URGENTE ACTUALIZAR`, `ERROR DE ACTUALIZACION` o `ACTUALIZADO`. Todas las horas
 del Word se presentan en horario de Madrid, sin segundos ni milisegundos.
 
 ## Fases futuras

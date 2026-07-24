@@ -55,7 +55,8 @@ una seleccion guardada por el tecnico siempre prevalece sobre la sugerencia.
 
 Los parches aparecen en dos grupos. Se priorizan KB y seguridad y se omiten
 drivers menores salvo que sean criticos. Los pendientes relevantes se
-seleccionan por defecto con un estado inferido de la fuente.
+seleccionan por defecto con estado `Disponible`; `Urgente actualizar` queda
+como segunda opcion para que la decida el tecnico.
 Los que dejaron de aparecer durante el mes se muestran sin seleccionar y solo
 se presentan como aplicados cuando el tecnico los confirma manualmente. Si la
 fecha queda vacia, se genera automaticamente

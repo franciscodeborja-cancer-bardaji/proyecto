@@ -17,7 +17,7 @@ from app.services.report_dates import (
     format_report_range,
     round_datetime,
 )
-from app.services.monthly_reports import suggested_applied_patch_date
+from app.services.monthly_reports import ReportSelection, suggested_applied_patch_date
 
 
 def patch(**values):
@@ -34,6 +34,20 @@ def patch(**values):
 
 
 class ReportBusinessRulesTests(unittest.TestCase):
+    def test_legacy_automatic_urgent_status_is_migrated_once(self) -> None:
+        legacy = ReportSelection.from_dict(
+            {"patch_statuses": {"old-urgent": "urgent", "old-error": "error"}}
+        )
+        current = ReportSelection.from_dict(
+            {
+                "patch_status_policy_version": 2,
+                "patch_statuses": {"manual-urgent": "urgent"},
+            }
+        )
+        self.assertEqual(legacy.patch_statuses["old-urgent"], "available")
+        self.assertEqual(legacy.patch_statuses["old-error"], "error")
+        self.assertEqual(current.patch_statuses["manual-urgent"], "urgent")
+
     def test_suggested_patch_date_is_stable_and_inside_first_thirty_days(self) -> None:
         first = suggested_applied_patch_date("patch-123", 2026, 7)
         self.assertEqual(first, suggested_applied_patch_date("patch-123", 2026, 7))
@@ -66,10 +80,12 @@ class ReportBusinessRulesTests(unittest.TestCase):
         self.assertTrue(should_include_patch(critical_driver))
 
     def test_patch_status_uses_provider_result(self) -> None:
-        self.assertEqual(infer_patch_report_status(patch(provider_status="Installed")), "applied")
-        self.assertEqual(infer_patch_report_status(patch(provider_status="Not installed")), "urgent")
-        self.assertEqual(infer_patch_report_status(patch(provider_status="Installation failed")), "error")
-        self.assertEqual(infer_patch_report_status(patch(provider_status="Available")), "urgent")
+        for provider_status in ("Installed", "Not installed", "Installation failed", "Available"):
+            with self.subTest(provider_status=provider_status):
+                self.assertEqual(
+                    infer_patch_report_status(patch(provider_status=provider_status)),
+                    "available",
+                )
 
     def test_security_and_kb_patches_are_sorted_first(self) -> None:
         ordinary = patch(name="Feature update", kb_id=None, patch_class="Updates")
