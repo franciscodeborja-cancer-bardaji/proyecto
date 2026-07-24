@@ -66,11 +66,7 @@ async def reports_index(
                 raise HTTPException(status_code=500, detail="El informe cerrado no contiene su instantánea")
         else:
             report_data = build_monthly_report_data(
-                db,
-                selected_company.id,
-                selected_year,
-                selected_month,
-                pending_reboots_path=get_settings().pending_reboots_path,
+                db, selected_company.id, selected_year, selected_month
             )
             selection = get_report_selection(db, report, report_data)
             suggested_patch_dates = {
@@ -196,13 +192,7 @@ async def update_report(
         )
         query_result = "saved=true"
         if action == "close":
-            data = build_monthly_report_data(
-                db,
-                company_id,
-                year,
-                month,
-                pending_reboots_path=get_settings().pending_reboots_path,
-            )
+            data = build_monthly_report_data(db, company_id, year, month)
             close_monthly_report(db, report, company.name, data, selection)
             query_result = "closed=true"
     except ReportClosedError as exc:

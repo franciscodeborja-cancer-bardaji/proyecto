@@ -62,8 +62,9 @@ se presentan como aplicados cuando el tecnico los confirma manualmente. Si la
 fecha queda vacia, se genera automaticamente
 un dia estable entre el 1 y el 30 del mes. Los reinicios que Atera no expone se pueden anadir
 como filas estructuradas confirmadas por el tecnico.
-Opcionalmente `PENDING_REBOOTS_FILE` permite precargar esas filas desde JSON o
-CSV generado por el script externo que comprueba `PendingFileRenameOperations`.
+`POST /internal/reboots` recibe los estados del script PowerShell que comprueba
+`PendingFileRenameOperations`. Se deduplican por empresa, equipo y dia, se
+guardan en SQLite y se incorporan automaticamente al borrador mensual.
 
 ## Interfaz de Usuario y Plantillas (`app/templates/`)
 

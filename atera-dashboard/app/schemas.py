@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -76,6 +77,20 @@ class DevicePatch(BaseModel):
     patch_class: str | None = None
     provider_status: str = "unknown"
     raw: dict[str, Any] = Field(default_factory=dict)
+
+
+class PendingRebootIn(BaseModel):
+    company_id: str = Field(min_length=1, max_length=128)
+    device_name: str = Field(min_length=1, max_length=255)
+    detected_at: datetime
+    pending: bool
+    observations: str = Field(default="", max_length=1000)
+    source: str = Field(default="powershell", min_length=1, max_length=64)
+
+
+class PendingRebootReceipt(BaseModel):
+    id: int
+    status: Literal["created", "updated"]
 
 
 class GroupedAlert(BaseModel):

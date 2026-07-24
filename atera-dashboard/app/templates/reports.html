@@ -62,7 +62,7 @@
       <div><span>Equipos afectados</span><strong>{{ report_data.affected_devices }}</strong></div>
       <div><span>Parches disponibles</span><strong>{{ report_data.available_patches|length }}</strong></div>
       <div><span>{{ 'Aplicados' if is_closed else 'Candidatas a revisar' }}</span><strong>{{ report_data.applied_patches|length if is_closed else report_data.applied_patch_candidates|length }}</strong></div>
-      <div><span>Reinicios</span><strong>{% if is_closed %}{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}{% elif selection.manual_reboots %}{{ selection.manual_reboots|length }}{% else %}{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}{% endif %}</strong></div>
+      <div><span>Reinicios</span><strong>{% if is_closed %}{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}{% elif report_data.external_reboots or selection.manual_reboots %}{{ (report_data.external_reboots|length) + (selection.manual_reboots|length) }}{% else %}{{ report_data.pending_reboots if report_data.pending_reboots is not none else 'N/D' }}{% endif %}</strong></div>
       <div><span>Desconectados</span><strong>{{ report_data.offline_devices|length }}</strong></div>
       <div><span>Sistemas antiguos</span><strong>{{ report_data.legacy_devices|length }}</strong></div>
     </section>
@@ -163,10 +163,11 @@
         <section class="report-section">
           <div class="report-section-heading"><h3>Reinicios pendientes</h3>{% if not is_closed %}<span>Confirmación técnica</span>{% endif %}</div>
           <div class="report-list">
-            {% for device in report_data.reboot_devices %}
+            {% set displayed_reboots = report_data.reboot_devices if is_closed else report_data.reboot_devices + report_data.external_reboots %}
+            {% for device in displayed_reboots %}
               <label class="selectable-report-item">
-                {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_reboot_device_ids" value="{{ device.device_id }}" {% if device.device_id in selection.reboot_device_ids %}checked{% endif %}>{% endif %}
-                <span><strong>{{ device.device_name }}</strong><small>{% if device.source == 'manual' %}{{ device.reboot_date or 'Sin fecha' }} · {{ device.status }}{% if device.observations %} · {{ device.observations }}{% endif %}{% else %}Reinicio pendiente detectado en el periodo.{% endif %}</small></span>
+                {% if not is_closed and device.source != 'powershell' %}<input class="form-check-input" type="checkbox" name="selected_reboot_device_ids" value="{{ device.device_id }}" {% if device.device_id in selection.reboot_device_ids %}checked{% endif %}>{% endif %}
+                <span><strong>{{ device.device_name }}</strong><small>{% if device.source in ['manual', 'powershell'] %}{{ device.reboot_date or 'Sin fecha' }} · {{ device.status }}{% if device.observations %} · {{ device.observations }}{% endif %}{% else %}Reinicio pendiente detectado en el periodo.{% endif %}</small></span>
               </label>
             {% else %}<p class="empty-state">Atera no facilita este dato para los equipos de esta empresa.</p>{% endfor %}
           </div>

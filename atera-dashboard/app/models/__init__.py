@@ -114,6 +114,33 @@ class DevicePatchModel(Base):
     )
 
 
+class PendingRebootEventModel(Base):
+    __tablename__ = "pending_reboot_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id",
+            "device_name",
+            "detected_on",
+            name="uq_pending_reboot_company_device_day",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), index=True, nullable=False
+    )
+    device_name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    detected_on: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    pending: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    observations: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="powershell")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
 class SyncRunModel(Base):
     __tablename__ = "sync_runs"
 
@@ -174,4 +201,9 @@ Index(
     "ix_device_patches_company_active",
     DevicePatchModel.company_id,
     DevicePatchModel.is_active,
+)
+Index(
+    "ix_pending_reboots_company_date",
+    PendingRebootEventModel.company_id,
+    PendingRebootEventModel.detected_on,
 )

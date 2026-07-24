@@ -36,6 +36,21 @@ que no deben abrir una ventana de consola durante su ejecucion automatica.
 La sincronizacion manual sigue disponible desde el boton `Sincronizar ahora` y
 desde consola con `uv run python -m app.cli sync`.
 
+## Reinicios pendientes desde PowerShell
+
+En el mismo equipo donde se ejecuta la aplicacion:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\send-pending-reboot.ps1 -CompanyId "41"
+```
+
+El script envia tanto `pending=true` como `pending=false` a
+`http://127.0.0.1:8000/internal/reboots`. Para ejecutarlo desde otro equipo,
+configura `PENDING_REBOOT_INGEST_TOKEN` en la aplicacion y facilita el mismo
+secreto mediante el parametro `-Token`. El endpoint valida que la empresa
+exista antes de escribir en SQLite. Para conexiones remotas usa HTTPS o una red
+privada; no envies el token por Internet mediante HTTP sin cifrar.
+
 ## Comprobacion diaria
 
 1. Abre el dashboard y revisa el bloque `Estado de sincronizacion`.

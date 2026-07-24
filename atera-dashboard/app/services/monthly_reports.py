@@ -4,7 +4,6 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
-from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import and_, or_, select
@@ -12,14 +11,13 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AlertModel,
-    CompanyModel,
     DeviceDailySnapshotModel,
     DeviceModel,
     DevicePatchModel,
     MonthlyReportContentModel,
     MonthlyReportModel,
+    PendingRebootEventModel,
 )
-from app.services.pending_reboots import load_pending_reboots
 from app.services.report_business_rules import (
     classify_incident_problem,
     infer_patch_report_status,
@@ -90,6 +88,7 @@ class ReportSelection:
                 )
             ).rstrip(" |")
             for item in self.manual_reboots
+            if item.get("source", "manual") == "manual"
         )
 
     @classmethod
@@ -135,6 +134,7 @@ class ReportSelection:
                     "reboot_date": str(item.get("reboot_date", "")).strip(),
                     "status": str(item.get("status", "")).strip(),
                     "observations": str(item.get("observations", "")).strip(),
+                    "source": str(item.get("source", "manual")).strip() or "manual",
                 }
                 for item in source.get("manual_reboots", [])
                 if isinstance(item, dict) and str(item.get("device_name", "")).strip()
@@ -225,8 +225,6 @@ def get_report_selection(
                 selection.patch_statuses.setdefault(
                     patch.id, infer_patch_report_status(patch)
                 )
-            if data.external_reboots and not selection.manual_reboots:
-                selection.manual_reboots = list(data.external_reboots)
             return selection
         except (TypeError, ValueError):
             pass
@@ -252,7 +250,6 @@ def default_report_selection(data: MonthlyReportData) -> ReportSelection:
         offline_device_ids={item.device_id for item in data.offline_devices},
         legacy_device_ids={item.device_id for item in data.legacy_devices},
         reboot_device_ids={item.device_id for item in data.reboot_devices},
-        manual_reboots=list(data.external_reboots),
     )
 
 
@@ -353,8 +350,6 @@ def build_monthly_report_data(
     company_id: str,
     year: int,
     month: int,
-    *,
-    pending_reboots_path: Path | str | None = None,
 ) -> MonthlyReportData:
     validate_period(year, month)
     start_utc, end_utc = _period_bounds(year, month)
@@ -434,14 +429,31 @@ def build_monthly_report_data(
     ]
     reboot_devices = [item for item in latest_by_device.values() if item.pending_reboot is True]
     devices = list(db.scalars(select(DeviceModel).where(DeviceModel.company_id == company_id)).all())
-    company = db.get(CompanyModel, company_id)
-    external_reboots = load_pending_reboots(
-        pending_reboots_path,
-        company_id=company_id,
-        company_name=company.name if company else "",
-        year=year,
-        month=month,
+    reboot_events = list(
+        db.scalars(
+            select(PendingRebootEventModel)
+            .where(
+                PendingRebootEventModel.company_id == company_id,
+                PendingRebootEventModel.detected_at >= start_utc,
+                PendingRebootEventModel.detected_at < end_utc,
+            )
+            .order_by(PendingRebootEventModel.detected_at.desc())
+        ).all()
     )
+    latest_reboot_by_device: dict[str, PendingRebootEventModel] = {}
+    for event in reboot_events:
+        latest_reboot_by_device.setdefault(event.device_name.casefold(), event)
+    external_reboots = [
+        {
+            "device_name": event.device_name,
+            "reboot_date": event.detected_on.isoformat(),
+            "status": "Pendiente de reinicio",
+            "observations": event.observations or "Urgente reiniciar",
+            "source": "powershell",
+        }
+        for event in latest_reboot_by_device.values()
+        if event.pending
+    ]
     reboot_values = [item.pending_reboot for item in latest_by_device.values()]
     known_reboots = [value for value in reboot_values if value is not None]
     today = date.today()
@@ -542,11 +554,18 @@ def _freeze_data(
     reboots.extend(
         {
             "device_id": None,
+            **item,
+        }
+        for item in data.external_reboots
+    )
+    reboots.extend(
+        {
+            "device_id": None,
             "device_name": item["device_name"],
             "reboot_date": item.get("reboot_date"),
             "status": item.get("status") or "Pendiente de reinicio",
             "observations": item.get("observations") or "",
-            "source": "manual",
+            "source": item.get("source") or "manual",
         }
         for item in selection.manual_reboots
     )
@@ -856,6 +875,7 @@ def parse_manual_reboots(value: str) -> list[dict[str, str]]:
                 "reboot_date": reboot_date,
                 "status": status or "Pendiente de reinicio",
                 "observations": observations,
+                "source": "manual",
             }
         )
     if len(rows) > 500:

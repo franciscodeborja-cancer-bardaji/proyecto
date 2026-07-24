@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.db import init_db
-from app.routes import companies, dashboard, exports, reports
+from app.routes import companies, dashboard, exports, internal, reports
 
 BASE_DIR = Path(__file__).resolve().parent
 try:
@@ -127,3 +127,4 @@ app.include_router(dashboard.router)
 app.include_router(companies.router)
 app.include_router(exports.router)
 app.include_router(reports.router)
+app.include_router(internal.router)

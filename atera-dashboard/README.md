@@ -55,6 +55,7 @@ DATABASE_URL=sqlite:///./data/atera_dashboard.sqlite
 BACKUP_DIR=data/backups
 BACKUP_RETENTION_DAYS=30
 SYNC_STALE_AFTER_MINUTES=180
+PENDING_REBOOT_INGEST_TOKEN=
 ```
 
 La base se crea automaticamente en `data/atera_dashboard.sqlite`. No se borra al reiniciar. Si se quiere reiniciar una base de desarrollo, se puede eliminar ese archivo con la aplicacion detenida y volver a sincronizar.
@@ -108,11 +109,12 @@ tecnico debe marcarlo expresamente antes de que el informe lo presente como
 aplicado durante el mes. Si deja la fecha vacia, el
 sistema asigna una fecha estable entre el dia 1 y el 30 del periodo. Atera tampoco facilita el
 indicador de reinicio pendiente para estas empresas; el formulario permite
-registrar las filas confirmadas por el tecnico sin inventar ese dato. Tambien
-se puede configurar `PENDING_REBOOTS_FILE` con un JSON o CSV generado por
-PowerShell. El esquema de referencia esta en
-`data/reinicios_pendientes.example.json`; solo se importan filas de la empresa
-y el mes seleccionados.
+registrar las filas confirmadas por el tecnico sin inventar ese dato. El script
+`scripts/send-pending-reboot.ps1` consulta `PendingFileRenameOperations` y envia
+el estado a `POST /internal/reboots`; la aplicacion lo valida y lo guarda en
+SQLite. En local solo acepta conexiones desde el propio equipo. Para recibir
+datos remotos configura `PENDING_REBOOT_INGEST_TOKEN` y envia el mismo valor en
+la cabecera `X-Reboot-Ingest-Token`.
 
 Los bloques de alertas, parches disponibles, aplicaciones candidatas, equipos
 desconectados y sistemas antiguos incluyen un control para seleccionar o

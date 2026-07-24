@@ -69,7 +69,14 @@ clasificación, estado indicado por Atera, primera y última detección y moment
 en el que dejó de aparecer. La ausencia se registra como `is_active=false`; no
 se interpreta automáticamente como instalación completada.
 
-### 6. Modelo `SyncRunModel` (`sync_runs`)
+### 6. Modelo `PendingRebootEventModel` (`pending_reboot_events`)
+
+Registra el ultimo estado diario enviado por PowerShell para cada empresa y
+equipo. Conserva `detected_at`, el indicador `pending`, las observaciones y la
+fuente. La restriccion unica por empresa, equipo y dia hace que ejecuciones
+repetidas actualicen el registro en vez de duplicarlo.
+
+### 7. Modelo `SyncRunModel` (`sync_runs`)
 Almacena el historial de las sincronizaciones ejecutadas. Es un log para saber qué pasó y cuándo.
 *   `id`: Autoincremental.
 *   `source`: Origen de la sincronización (ej. "Atera API").
@@ -78,14 +85,14 @@ Almacena el historial de las sincronizaciones ejecutadas. Es un log para saber q
 *   `customers_count`, `devices_count`, `alerts_count`: Métricas de la cantidad de registros procesados.
 *   `error_message`: Si `success` es `False`, contiene la traza o mensaje del error.
 
-### 7. Modelo `MonthlyReportModel` (`monthly_reports`)
+### 8. Modelo `MonthlyReportModel` (`monthly_reports`)
 
 Guarda un unico borrador por empresa, ano y mes. Conserva los campos manuales
 del informe comun: tecnico responsable, visitas y actuaciones, observaciones y
 conclusiones. Los indicadores automaticos no se duplican en esta tabla; se
 calculan desde las alertas, parches y fotografias diarias del periodo.
 
-### 8. Modelo `MonthlyReportContentModel` (`monthly_report_contents`)
+### 9. Modelo `MonthlyReportContentModel` (`monthly_report_contents`)
 
 Complementa al informe mensual con la seleccion realizada por el tecnico y el
 contenido congelado al cerrar el mes.

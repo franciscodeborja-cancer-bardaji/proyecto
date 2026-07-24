@@ -24,6 +24,7 @@ from app.models import (
     DeviceModel,
     DevicePatchModel,
     MonthlyReportModel,
+    PendingRebootEventModel,
     SyncRunModel,
 )
 from app.routes.exports import (
@@ -32,7 +33,7 @@ from app.routes.exports import (
     export_grouped_alerts,
     export_sync_runs,
 )
-from app.schemas import DevicePatch
+from app.schemas import DevicePatch, PendingRebootIn
 from app.services.alert_grouping import group_alerts
 from app.services.dashboard_data import get_dashboard_data as get_stored_dashboard_data
 from app.services.mock_data import get_mock_dashboard_data
@@ -50,6 +51,7 @@ from app.services.monthly_reports import (
     save_monthly_report,
 )
 from app.services.scoring import calculate_priority_score
+from app.services.reboot_ingest import store_pending_reboot
 from app.services.sync_service import SyncResult, make_alert_id, make_patch_id, sync_current_data
 from app.services.sync_status import get_sync_status
 
@@ -593,6 +595,76 @@ class Phase3Tests(unittest.TestCase):
             [item.device_id for item in data.offline_devices],
             ["offline-old"],
         )
+
+    def test_powershell_reboot_ingest_is_idempotent_and_populates_report(self) -> None:
+        company = CompanyModel(id="reboot-company", name="Empresa reinicios")
+        with self.Session() as db:
+            db.add(company)
+            db.commit()
+            first, created = store_pending_reboot(
+                db,
+                PendingRebootIn(
+                    company_id=company.id,
+                    device_name="PC-REBOOT",
+                    detected_at="2026-07-18T10:42:17+02:00",
+                    pending=True,
+                    observations="",
+                ),
+            )
+            second, created_again = store_pending_reboot(
+                db,
+                PendingRebootIn(
+                    company_id=company.id,
+                    device_name="PC-REBOOT",
+                    detected_at="2026-07-18T12:00:00+02:00",
+                    pending=True,
+                    observations="Confirmado por PowerShell",
+                ),
+            )
+            first_id = first.id
+            second_id = second.id
+            data = build_monthly_report_data(db, company.id, 2026, 7)
+            count = db.scalar(select(func.count()).select_from(PendingRebootEventModel))
+            report = save_monthly_report(
+                db,
+                company.id,
+                2026,
+                7,
+                prepared_by="Tecnico",
+                visits="",
+                observations="",
+                conclusions="",
+                selection=ReportSelection(),
+            )
+            frozen = close_monthly_report(
+                db, report, company.name, data, ReportSelection()
+            )
+
+        self.assertTrue(created)
+        self.assertFalse(created_again)
+        self.assertEqual(first_id, second_id)
+        self.assertEqual(count, 1)
+        self.assertEqual(len(data.external_reboots), 1)
+        self.assertEqual(data.external_reboots[0]["device_name"], "PC-REBOOT")
+        self.assertEqual(
+            data.external_reboots[0]["observations"], "Confirmado por PowerShell"
+        )
+        self.assertEqual(frozen["reboot_devices"][0]["source"], "powershell")
+        with self.Session() as db:
+            store_pending_reboot(
+                db,
+                PendingRebootIn(
+                    company_id="reboot-company",
+                    device_name="PC-REBOOT",
+                    detected_at="2026-07-19T09:00:00+02:00",
+                    pending=False,
+                    observations="Reinicio completado",
+                ),
+            )
+            refreshed = build_monthly_report_data(db, "reboot-company", 2026, 7)
+            count = db.scalar(select(func.count()).select_from(PendingRebootEventModel))
+        self.assertEqual(count, 2)
+        self.assertEqual(refreshed.external_reboots, [])
 
     def test_monthly_report_manual_fields_are_updated_without_duplicate(self) -> None:
         company = CompanyModel(id="draft-company", name="Empresa borrador")

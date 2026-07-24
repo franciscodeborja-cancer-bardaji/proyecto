@@ -2,6 +2,10 @@
 
 La carpeta `app/services/` contiene el "cerebro" del Atera Dashboard. Aquí reside toda la lógica independiente de la base de datos o de las rutas HTTP.
 
+* `reboot_ingest.py`: valida y guarda en SQLite los estados diarios de reinicio
+  recibidos desde PowerShell, actualizando de forma idempotente el registro del
+  mismo equipo y dia.
+
 ## Resumen de Módulos
 
 ### `atera_client.py`

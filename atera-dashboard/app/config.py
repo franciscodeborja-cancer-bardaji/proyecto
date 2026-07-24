@@ -36,9 +36,9 @@ class Settings(BaseSettings):
         alias="MONTHLY_REPORT_TEMPLATE",
     )
     monthly_reports_dir: str = Field(default="data/reports", alias="MONTHLY_REPORTS_DIR")
-    pending_reboots_file: str = Field(
-        default="data/reinicios_pendientes.json",
-        alias="PENDING_REBOOTS_FILE",
+    pending_reboot_ingest_token: str = Field(
+        default="",
+        alias="PENDING_REBOOT_INGEST_TOKEN",
     )
 
     model_config = SettingsConfigDict(
@@ -64,12 +64,6 @@ class Settings(BaseSettings):
     def monthly_reports_path(self) -> Path:
         path = Path(self.monthly_reports_dir)
         return path if path.is_absolute() else PROJECT_ROOT / path
-
-    @property
-    def pending_reboots_path(self) -> Path:
-        path = Path(self.pending_reboots_file)
-        return path if path.is_absolute() else PROJECT_ROOT / path
-
 
 @lru_cache
 def get_settings() -> Settings:
