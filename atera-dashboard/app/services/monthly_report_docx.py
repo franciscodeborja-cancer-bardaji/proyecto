@@ -1,5 +1,4 @@
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 import re
@@ -14,6 +13,12 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.shared import Inches, Pt, RGBColor
+
+from app.services.report_dates import (
+    format_report_date,
+    format_report_datetime,
+    format_report_range,
+)
 
 
 def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: Path) -> Path:
@@ -55,7 +60,7 @@ def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: 
         (
             item["device_name"],
             str(item.get("status") or "offline").upper(),
-            _format_datetime(item.get("last_seen")),
+            format_report_datetime(item.get("last_seen")),
             "Revisar si el equipo sigue en servicio.",
         )
         for item in frozen.get("offline_devices", [])
@@ -72,7 +77,7 @@ def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: 
     reboot_rows = [
         (
             item["device_name"],
-            _format_date(item.get("reboot_date") or item.get("last_reboot_at")),
+            format_report_date(item.get("reboot_date") or item.get("last_reboot_at")),
             str(item.get("status") or "Pendiente de reinicio"),
             str(item.get("observations") or ""),
         )
@@ -106,7 +111,7 @@ def generate_monthly_report_docx(frozen: dict, template_path: Path, output_dir: 
     _set_section_spacing(observations_heading)
     report_date_anchor = _insert_paragraph_after(
         observations_heading,
-        f"Fecha del informe: {_format_date(frozen.get('closed_at'))}",
+        f"Fecha del informe: {format_report_date(frozen.get('closed_at'))}",
     )
     observations = str(frozen.get("observations") or "Sin observaciones adicionales.")
     observations_anchor = _insert_paragraph_after(report_date_anchor, observations)
@@ -430,42 +435,16 @@ def _severity_label(value: str | None) -> str:
     }.get(value or "unknown", value or "Sin clasificar")
 
 
-def _format_datetime(value: str | None) -> str:
-    if not value:
-        return "N/D"
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return value
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    madrid_offset = 2 if 4 <= parsed.month <= 10 else 1
-    parsed = parsed.astimezone(timezone(timedelta(hours=madrid_offset)))
-    return parsed.strftime("%d/%m/%Y %H:%M")
-
-
-def _format_date(value: str | None) -> str:
-    if not value:
-        return "N/D"
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return value
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    madrid_offset = 2 if 4 <= parsed.month <= 10 else 1
-    parsed = parsed.astimezone(timezone(timedelta(hours=madrid_offset)))
-    return parsed.strftime("%d/%m/%Y")
-
-
 def _patch_report_status(item: dict) -> str:
     status = item.get("report_status")
     if status == "applied":
-        applied_at = _format_date(item.get("applied_at"))
+        applied_at = format_report_date(item.get("applied_at"))
         return f"ACTUALIZADO ({applied_at})" if applied_at != "N/D" else "ACTUALIZADO"
     labels = {
-        "available": "DISPONIBLE",
-        "update": "ACTUALIZAR",
+        # Compatibilidad con borradores antiguos: ya no mostramos el estado
+        # plano DISPONIBLE; ambos valores implican una actuacion pendiente.
+        "available": "URGENTE ACTUALIZAR",
+        "update": "URGENTE ACTUALIZAR",
         "urgent": "URGENTE ACTUALIZAR",
         "error": "ERROR DE ACTUALIZACIÓN",
     }
@@ -479,30 +458,10 @@ def _incident_status(value: str | None) -> str:
 
 
 def _incident_period(item: dict) -> str:
-    start = _parse_madrid_datetime(item.get("created_at"))
-    if start is None:
-        return "N/D"
+    start_value = item.get("created_at")
     if int(item.get("occurrences") or 1) <= 1:
-        return start.strftime("%d/%m/%Y %H:%M:%S")
-    end = _parse_madrid_datetime(item.get("resolved_at"))
-    if end is None:
-        return start.strftime("%d/%m/%Y %H:%M")
-    if end.date() == start.date():
-        return f"{start:%d/%m/%Y %H:%M} a {end:%H:%M}"
-    return f"{start:%d/%m/%Y %H:%M} a {end:%d/%m/%Y %H:%M}"
-
-
-def _parse_madrid_datetime(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    madrid_offset = 2 if 4 <= parsed.month <= 10 else 1
-    return parsed.astimezone(timezone(timedelta(hours=madrid_offset)))
+        return format_report_datetime(start_value)
+    return format_report_range(start_value, item.get("resolved_at"))
 
 
 def _safe_filename(value: str) -> str:

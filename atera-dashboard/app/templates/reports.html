@@ -107,17 +107,16 @@
             {% if not is_closed %}<span>Seleccionables</span>{% endif %}
           </div>
           <h4 class="report-subheading">Disponibles</h4>
-          <p class="report-summary">Actualizaciones que siguen disponibles al cerrar el informe.</p>
+          <p class="report-summary">Primero se muestran KB y actualizaciones de seguridad. Los drivers menores se omiten salvo que sean críticos.</p>
           <div class="report-list">
             {% for patch in report_data.available_patches %}
               <div class="selectable-report-item report-item-with-controls">
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_patch_ids" value="{{ patch.id }}" {% if patch.id in selection.patch_ids %}checked{% endif %}>{% endif %}
                 <span><strong>{{ patch.device_name }}</strong><small>{{ patch.kb_id or 'Sin KB' }} · {{ patch.name }} · {{ patch.provider_status }}</small></span>
                 {% if not is_closed %}
-                  {% set patch_state = selection.patch_statuses.get(patch.id, 'available') %}
+                  {% set patch_state = selection.patch_statuses.get(patch.id, 'urgent') %}
                   <select class="form-select form-select-sm report-inline-select" name="patch_status__{{ patch.id }}" aria-label="Estado de {{ patch.name }}">
-                    <option value="available" {% if patch_state == 'available' %}selected{% endif %}>Disponible</option>
-                    <option value="update" {% if patch_state == 'update' %}selected{% endif %}>Actualizar</option>
+                    <option value="applied" {% if patch_state == 'applied' %}selected{% endif %}>Actualizado</option>
                     <option value="urgent" {% if patch_state == 'urgent' %}selected{% endif %}>Urgente actualizar</option>
                     <option value="error" {% if patch_state == 'error' %}selected{% endif %}>Error de actualización</option>
                   </select>

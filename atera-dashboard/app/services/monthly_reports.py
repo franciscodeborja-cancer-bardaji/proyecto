@@ -1,6 +1,7 @@
 import json
 import hashlib
 import re
+from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -10,11 +11,19 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AlertModel,
+    CompanyModel,
     DeviceDailySnapshotModel,
     DeviceModel,
     DevicePatchModel,
     MonthlyReportContentModel,
     MonthlyReportModel,
+)
+from app.services.pending_reboots import load_pending_reboots
+from app.services.report_business_rules import (
+    classify_incident_problem,
+    infer_patch_report_status,
+    patch_sort_key,
+    should_include_patch,
 )
 
 MONTH_NAMES_ES = (
@@ -97,7 +106,7 @@ class ReportSelection:
             patch_statuses={
                 str(key): str(value)
                 for key, value in source.get("patch_statuses", {}).items()
-                if value in {"available", "update", "urgent", "error"}
+                if value in {"available", "update", "urgent", "error", "applied"}
             },
             applied_patch_ids=applied_patch_ids,
             applied_patch_dates={
@@ -133,6 +142,7 @@ class MonthlyReportData:
     offline_devices: list = field(default_factory=list)
     legacy_devices: list = field(default_factory=list)
     reboot_devices: list = field(default_factory=list)
+    external_reboots: list[dict[str, str]] = field(default_factory=list)
     alerts_by_severity: dict[str, int] = field(default_factory=dict)
     patches_by_status: dict[str, int] = field(default_factory=dict)
     total_devices: int = 0
@@ -194,6 +204,17 @@ def get_report_selection(
             if selection.alert_ids and not selection.alert_ids.intersection(current_alert_ids):
                 selection.alert_ids = current_alert_ids
                 selection.alert_classifications = {}
+            for alert in data.alerts:
+                selection.alert_classifications.setdefault(
+                    alert.id,
+                    classify_incident_problem(getattr(alert, "problem", alert.title)),
+                )
+            for patch in data.available_patches:
+                selection.patch_statuses.setdefault(
+                    patch.id, infer_patch_report_status(patch)
+                )
+            if data.external_reboots and not selection.manual_reboots:
+                selection.manual_reboots = list(data.external_reboots)
             return selection
         except (TypeError, ValueError):
             pass
@@ -206,12 +227,20 @@ def default_report_selection(data: MonthlyReportData) -> ReportSelection:
     ]
     return ReportSelection(
         alert_ids={item.id for item in data.alerts},
+        alert_classifications={
+            item.id: classify_incident_problem(getattr(item, "problem", item.title))
+            for item in data.alerts
+        },
         # Los parches que dejaron de aparecer requieren confirmacion manual
         # antes de presentarlos como aplicados por el tecnico.
         patch_ids={item.id for item in available_patches},
+        patch_statuses={
+            item.id: infer_patch_report_status(item) for item in available_patches
+        },
         offline_device_ids={item.device_id for item in data.offline_devices},
         legacy_device_ids={item.device_id for item in data.legacy_devices},
         reboot_device_ids={item.device_id for item in data.reboot_devices},
+        manual_reboots=list(data.external_reboots),
     )
 
 
@@ -307,7 +336,14 @@ def get_frozen_report_data(db: Session, report: MonthlyReportModel) -> dict | No
     return frozen
 
 
-def build_monthly_report_data(db: Session, company_id: str, year: int, month: int) -> MonthlyReportData:
+def build_monthly_report_data(
+    db: Session,
+    company_id: str,
+    year: int,
+    month: int,
+    *,
+    pending_reboots_path: Path | str | None = None,
+) -> MonthlyReportData:
     validate_period(year, month)
     start_utc, end_utc = _period_bounds(year, month)
     start_date = date(year, month, 1)
@@ -333,7 +369,7 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
     ]
     alerts = _group_report_incidents(raw_alerts, year, month)
 
-    patches = list(
+    all_patches = list(
         db.scalars(
             select(DevicePatchModel)
             .where(
@@ -346,6 +382,12 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
             )
             .order_by(DevicePatchModel.device_name, DevicePatchModel.name)
         ).all()
+    )
+    # El informe conserva actualizaciones de software y seguridad, pero evita
+    # llenar la tabla con drivers menores salvo que sean criticos.
+    patches = sorted(
+        (item for item in all_patches if should_include_patch(item)),
+        key=patch_sort_key,
     )
 
     snapshots = list(
@@ -371,6 +413,14 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
     ]
     reboot_devices = [item for item in latest_by_device.values() if item.pending_reboot is True]
     devices = list(db.scalars(select(DeviceModel).where(DeviceModel.company_id == company_id)).all())
+    company = db.get(CompanyModel, company_id)
+    external_reboots = load_pending_reboots(
+        pending_reboots_path,
+        company_id=company_id,
+        company_name=company.name if company else "",
+        year=year,
+        month=month,
+    )
     reboot_values = [item.pending_reboot for item in latest_by_device.values()]
     known_reboots = [value for value in reboot_values if value is not None]
     today = date.today()
@@ -409,6 +459,7 @@ def build_monthly_report_data(db: Session, company_id: str, year: int, month: in
         offline_devices=sorted(offline_devices, key=sort_name),
         legacy_devices=sorted(legacy_devices, key=sort_name),
         reboot_devices=sorted(reboot_devices, key=sort_name),
+        external_reboots=external_reboots,
         alerts_by_severity=severity_counts,
         patches_by_status=patch_counts,
         total_devices=len(latest_by_device) if latest_by_device else len(devices),
@@ -429,7 +480,10 @@ def _freeze_data(
     alerts = [
         _alert_to_dict(
             item,
-            report_status=selection.alert_classifications.get(item.id, "problem"),
+            report_status=selection.alert_classifications.get(
+                item.id,
+                classify_incident_problem(getattr(item, "problem", item.title)),
+            ),
         )
         for item in data.alerts
         if item.id in selection.alert_ids
@@ -440,7 +494,9 @@ def _freeze_data(
             patches.append(
                 _patch_to_dict(
                     item,
-                    report_status=selection.patch_statuses.get(item.id, "available"),
+                    report_status=selection.patch_statuses.get(
+                        item.id, infer_patch_report_status(item)
+                    ),
                 )
             )
         elif not item.is_active and item.id in selection.applied_patch_ids:
