@@ -14,7 +14,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
-from app.config import Settings
+from app.config import PROJECT_ROOT, Settings
 from app.db import Base, get_db
 from app.main import app
 from app.models import (
@@ -64,6 +64,19 @@ class Phase3Tests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.engine.dispose()
+
+    def test_monthly_report_template_is_bundled_and_legacy_path_still_works(self) -> None:
+        bundled_path = PROJECT_ROOT / "empresa.mes.202X.docx"
+
+        default_settings = Settings(_env_file=None)
+        legacy_settings = Settings(
+            MONTHLY_REPORT_TEMPLATE="../empresa.mes.202X.docx",
+            _env_file=None,
+        )
+
+        self.assertTrue(bundled_path.is_file())
+        self.assertEqual(default_settings.monthly_report_template_path, bundled_path)
+        self.assertEqual(legacy_settings.monthly_report_template_path, bundled_path)
 
     def test_alert_id_is_deterministic(self) -> None:
         alert = get_mock_dashboard_data().alerts[0]
@@ -947,7 +960,7 @@ class Phase3Tests(unittest.TestCase):
         self.assertIsNone(frozen)
 
     def test_word_report_uses_template_and_frozen_content(self) -> None:
-        template_path = Path(__file__).resolve().parents[2] / "empresa.mes.202X.docx"
+        template_path = PROJECT_ROOT / "empresa.mes.202X.docx"
         frozen = {
             "company_id": "word-company",
             "company_name": "Empresa Word",

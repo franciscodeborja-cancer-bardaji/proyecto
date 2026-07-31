@@ -10,7 +10,7 @@ El repositorio no contiene secretos ni datos operativos. El traspaso debe inclui
 - una API key de AIKIT con scope `inference`, si se conservará la generación asistida;
 - el valor compartido de `PENDING_REBOOT_INGEST_TOKEN`, si llegan registros desde otros equipos;
 - una copia reciente y verificada de `data/atera_dashboard.sqlite`, si se necesita conservar el histórico;
-- la plantilla `empresa.mes.202X.docx` o la ruta de la plantilla operativa;
+- la plantilla `empresa.mes.202X.docx`, ya incluida en la raíz del proyecto, o la ruta de una plantilla operativa personalizada;
 - la ubicación y política de retención de las copias, y el usuario de Windows que ejecuta las tareas programadas;
 - el propietario funcional que valida reglas de prioridad, falsos positivos e informes.
 
@@ -18,12 +18,12 @@ Nunca envíes `.env`, claves o una base con datos reales mediante un repositorio
 
 ## Primer día del nuevo mantenedor
 
-1. Copia el proyecto y la plantilla conservando su estructura: `empresa.mes.202X.docx` está, por defecto, junto a la carpeta `atera-dashboard`.
-2. Ejecuta `instalar.bat` y revisa el `.env` creado.
+1. Copia la carpeta `atera-dashboard` completa. La plantilla `empresa.mes.202X.docx` ya está incluida en su raíz; no hay que entregarla por separado.
+2. Ejecuta `instalar.bat`, confirma `INSTALACION COMPLETADA` y revisa el `.env` creado. Los escenarios y diagnósticos están en [INSTALACION_WINDOWS.md](INSTALACION_WINDOWS.md).
 3. Arranca con `iniciar.bat`. En modo mock debe abrir <http://127.0.0.1:8000> sin credenciales.
-4. Ejecuta `uv run python -m unittest discover -s tests`.
-5. Configura los secretos reales fuera de Git, cambia `USE_MOCK_DATA=false` y ejecuta `uv run python -m app.cli sync`.
-6. Contrasta una empresa y un equipo con Atera. Después ejecuta `uv run python -m app.cli backup` y comprueba que el archivo abre.
+4. Ejecuta `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-tests.ps1`.
+5. Configura los secretos reales fuera de Git, cambia `USE_MOCK_DATA=false` y ejecuta `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-sync.ps1`.
+6. Contrasta una empresa y un equipo con Atera. Después ejecuta `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backup.ps1` y comprueba que el archivo abre.
 7. Revisa las tareas de Windows descritas en [OPERACION_DIARIA.md](OPERACION_DIARIA.md).
 
 ## Mapa de cambios
@@ -65,7 +65,7 @@ Mantén sincronizados código, `.env.example` y [CONFIGURACION.md](CONFIGURACION
 
 ## Recuperación rápida
 
-Si la aplicación no arranca, ejecuta otra vez `instalar.bat`, confirma que `.env` no contiene tipos inválidos y prueba `uv run python -c "from app.main import app; print(app.title)"`. Si la sincronización falla, el dashboard puede seguir mostrando el último estado real: revisa el CSV de sincronizaciones y prueba la conectividad sin registrar el token. Si la base está dañada, detén el servidor, conserva el archivo afectado y restaura la última copia verificada; no sobrescribas el único ejemplar disponible.
+Si la aplicación no arranca, ejecuta otra vez `instalar.bat`, confirma que `.env` no contiene tipos inválidos y consulta `instalacion.log`. Si la sincronización falla, el dashboard puede seguir mostrando el último estado real: revisa el CSV de sincronizaciones y prueba la conectividad sin registrar el token. Si la base está dañada, detén el servidor, conserva el archivo afectado y restaura la última copia verificada; no sobrescribas el único ejemplar disponible.
 
 ## Criterio de traspaso completado
 

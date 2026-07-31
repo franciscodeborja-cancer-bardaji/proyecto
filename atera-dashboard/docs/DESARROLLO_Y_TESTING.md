@@ -2,7 +2,7 @@
 
 ## Preparación
 
-El proyecto requiere Python 3.11 o posterior y usa `uv.lock` para fijar dependencias. En Windows, ejecuta `instalar.bat`; es el mismo camino que debe seguir un equipo limpio. Desde consola, el equivalente es:
+El proyecto admite Python 3.11 o posterior, fija la versión recomendada en `.python-version` y usa `uv.lock` para fijar dependencias. En Windows, ejecuta `instalar.bat`; es el mismo camino que debe seguir un equipo limpio y no requiere una instalación manual de Python. Si `uv` ya está disponible, el equivalente desde consola es:
 
 ```powershell
 uv sync --frozen
@@ -91,7 +91,7 @@ Para reiniciar únicamente una base descartable, detén el servidor y conserva a
 
 ```powershell
 uv --version
-.venv\Scripts\python.exe --version
+uv run python --version
 uv run python -c "from app.main import app; print(app.title)"
 uv run python -m app.cli sync
 uv run python -m app.cli backup

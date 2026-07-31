@@ -11,7 +11,7 @@ Después de modificar `.env`, reinicia el proceso: la configuración está cache
 ## Comprobación diaria
 
 1. Revisa el bloque de estado de sincronización y la hora del último éxito.
-2. Si está desactualizado o el último intento falló, descarga `/exports/sync-runs.csv` y repite `uv run python -m app.cli sync` desde una consola para ver el error.
+2. Si está desactualizado o el último intento falló, descarga `/exports/sync-runs.csv` y ejecuta `scripts/run-sync.ps1` desde una consola para ver el error.
 3. Comprueba que el dashboard no muestra aviso de datos simulados antes de tomar decisiones.
 4. Revisa espacio libre en el volumen que contiene `data`, copias e informes.
 5. No pegues claves ni payloads reales en incidencias de soporte.
@@ -19,11 +19,11 @@ Después de modificar `.env`, reinicia el proceso: la configuración está cache
 ## Sincronización y copia manual
 
 ```powershell
-uv run python -m app.cli sync
-uv run python -m app.cli backup
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-sync.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backup.ps1
 ```
 
-También existen `scripts/run-sync.ps1`, `run-backup.ps1` y `run-maintenance.ps1`. Buscan primero `.venv\Scripts\python.exe` y, si no existe, intentan `uv run`. Los comandos devuelven código distinto de cero ante error, por lo que pueden monitorizarse.
+También existen `scripts/run-sync.ps1`, `run-backup.ps1` y `run-maintenance.ps1`. Leen `.atera-runtime` para usar el último entorno validado por el instalador y conservan fallback a los nombres estándar. Los comandos devuelven código distinto de cero ante error, por lo que pueden monitorizarse.
 
 Las copias usan la API de backup de SQLite y se guardan por defecto en `data/backups/atera_dashboard_AAAAMMDDThhmmssZ.sqlite`. La limpieza solo afecta a ese patrón y respeta `BACKUP_RETENTION_DAYS`. Verifica periódicamente una restauración, no solo la existencia del archivo.
 
@@ -72,7 +72,7 @@ Si falta la plantilla o el informe no está cerrado, la descarga falla de forma 
 
 | Síntoma | Comprobación | Acción segura |
 |---|---|---|
-| No arranca | `.venv`, versión Python, tipos de `.env`, puerto 8000 | Ejecutar `instalar.bat`; corregir configuración; identificar el proceso que usa el puerto. |
+| No arranca | entorno indicado por `.atera-runtime`, tipos de `.env`, puerto 8000 | Ejecutar `instalar.bat`; corregir configuración; identificar el proceso que usa el puerto. |
 | Atera 401/403 | estado y permisos de la clave | Rotar/revisar el secreto sin imprimirlo. |
 | Datos obsoletos | último `SyncRun`, conectividad y IDs | Ejecutar sync manual y validar una empresa. |
 | Copia fallida | existencia de SQLite, destino y permisos | No borrar la base; corregir ruta/permisos y repetir. |

@@ -4,9 +4,9 @@ Aplicación interna para consultar y conservar datos operativos de Atera, priori
 
 ## Puesta en marcha rápida en Windows
 
-Requisitos: Windows 10/11, Python 3.11 o posterior y acceso a Internet durante la primera instalación.
+Requisitos: Windows 10/11 y acceso a Internet durante la primera instalación. No es necesario instalar Python ni `uv` manualmente: el instalador puede preparar versiones locales dentro del proyecto. El intérprete recomendado está fijado en `.python-version`.
 
-1. Haz doble clic en `instalar.bat`. El script instala `uv` si hace falta, crea `.venv`, instala exactamente las dependencias de `uv.lock`, crea `.env` solo si no existe y comprueba el arranque del código.
+1. Haz doble clic en `instalar.bat`. El wrapper ejecuta `scripts/install.ps1`, obtiene `uv` y Python si faltan, prepara un entorno operativo aislado, instala exactamente las dependencias de `uv.lock`, crea `.env` solo si no existe y comprueba el arranque del código. El diagnóstico completo queda en `instalacion.log`.
 2. Revisa `.env`. Para una demostración sin credenciales mantén `USE_MOCK_DATA=true`. Para operar con Atera configura la clave y cambia el valor a `false`.
 3. Haz doble clic en `iniciar.bat` y abre <http://127.0.0.1:8000>.
 4. Detén el servidor con `Ctrl+C` en su ventana.
@@ -19,7 +19,7 @@ Los scripts se pueden ejecutar desde cualquier directorio: siempre trabajan sobr
 - Histórico local en SQLite y copias con retención configurable.
 - Dashboard, detalle por empresa, agrupación de alertas y prioridad calculada.
 - Exportaciones CSV de alertas, agrupaciones, empresas y sincronizaciones.
-- Informes mensuales con selección revisable, cierre inmutable y generación de Word desde `../empresa.mes.202X.docx`.
+- Informes mensuales con selección revisable, cierre inmutable y generación de Word desde `empresa.mes.202X.docx`, incluida en la carpeta principal.
 - Registro de reinicios pendientes recibido desde PowerShell.
 - Conclusiones asistidas por AIKIT usando métricas agregadas y anonimizadas, siempre como borrador sujeto a revisión humana.
 - Fallback a datos mock cuando está habilitado y no hay datos reales disponibles.
@@ -30,6 +30,7 @@ No hay tickets, React, migraciones de esquema, autenticación ni autorización p
 
 Empieza por [Traspaso y mantenimiento](docs/TRASPASO_Y_MANTENIMIENTO.md). El resto está dividido por responsabilidad:
 
+- [Instalación robusta en Windows y diagnóstico](docs/INSTALACION_WINDOWS.md)
 - [Configuración y secretos](docs/CONFIGURACION.md)
 - [Arquitectura y flujos](docs/ARQUITECTURA.md)
 - [Base de datos](docs/BASE_DE_DATOS.md)
@@ -44,18 +45,18 @@ Empieza por [Traspaso y mantenimiento](docs/TRASPASO_Y_MANTENIMIENTO.md). El res
 Desde `atera-dashboard`:
 
 ```powershell
-# Desarrollo con recarga automática
-uv run uvicorn app.main:app --reload
+# Desarrollo con recarga automática sobre el entorno instalado
+.\iniciar.bat --reload
 
 # Suite completa
-uv run python -m unittest discover -s tests
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-tests.ps1
 
 # Sincronización y copia manual
-uv run python -m app.cli sync
-uv run python -m app.cli backup
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-sync.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backup.ps1
 ```
 
-La base se crea en `data/atera_dashboard.sqlite` y persiste entre arranques. Los datos operativos, informes generados, copias, `.env` y `.venv` están ignorados por Git.
+La base se crea en `data/atera_dashboard.sqlite` y persiste entre arranques. Los datos operativos, informes generados, copias, `.env` y entornos virtuales están ignorados por Git.
 
 ## Antes de entregar o desplegar
 

@@ -1,12 +1,9 @@
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$pythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
+. (Join-Path $PSScriptRoot "runtime.ps1")
+$pythonPath = Get-AteraRuntimePython -ProjectRoot $projectRoot
 Set-Location $projectRoot
 
-if (Test-Path -LiteralPath $pythonPath) {
-    & $pythonPath -m app.cli sync
-} else {
-    & uv run python -m app.cli sync
-}
+& $pythonPath -m app.cli sync
 
 exit $LASTEXITCODE

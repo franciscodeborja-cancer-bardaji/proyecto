@@ -20,11 +20,14 @@ atera-dashboard/
 │   ├── services/            # integraciones y reglas de negocio
 │   ├── templates/           # vistas Jinja2
 │   └── static/              # CSS y JavaScript progresivo
-├── scripts/                 # sincronización, copia y tareas de Windows
+├── scripts/
+│   ├── install.ps1          # bootstrap, entorno, diagnóstico y validación
+│   └── *.ps1                # sincronización, copia y tareas de Windows
 ├── tests/                   # unittest de regresión e integración local
 ├── docs/                    # documentación de mantenimiento
-├── instalar.bat             # preparación reproducible en Windows
+├── instalar.bat             # wrapper de instalación para Windows
 ├── iniciar.bat              # arranque operativo local
+├── empresa.mes.202X.docx   # plantilla base de los informes mensuales
 ├── pyproject.toml           # dependencias directas
 └── uv.lock                  # resolución exacta de dependencias
 ```

@@ -1,6 +1,12 @@
 .venv/
+.venv.incompleto-*/
+.venv-runtime*/
+.atera-runtime
+.uv-bin/
 .uv-bootstrap/
 .uv-cache/
+.uv-python/
+instalacion.log
 .env
 __pycache__/
 *.py[cod]

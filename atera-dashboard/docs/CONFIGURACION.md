@@ -17,7 +17,7 @@
 | `BACKUP_DIR` | `data/backups` | Destino de copias. La implementación actual espera SQLite. |
 | `BACKUP_RETENTION_DAYS` | `30` | Antigüedad a partir de la que se eliminan copias del patrón de la aplicación. |
 | `SYNC_STALE_AFTER_MINUTES` | `180` | Umbral para marcar los datos como desactualizados. |
-| `MONTHLY_REPORT_TEMPLATE` | `../empresa.mes.202X.docx` | Plantilla Word. Una ruta relativa se resuelve desde `atera-dashboard`. |
+| `MONTHLY_REPORT_TEMPLATE` | `empresa.mes.202X.docx` | Plantilla Word incluida en la raíz del proyecto. Una ruta relativa se resuelve desde `atera-dashboard`. |
 | `MONTHLY_REPORTS_DIR` | `data/reports` | Directorio de Word generados. |
 | `PENDING_REBOOT_INGEST_TOKEN` | vacío | Secreto de `X-Reboot-Ingest-Token` para ingestión remota. Vacío solo permite origen local. |
 | `AIKIT_API_KEY` | vacío | Bearer con scope `inference`. Sin clave, la redacción de conclusiones no está disponible. |

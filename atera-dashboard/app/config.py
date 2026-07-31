@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     backup_retention_days: int = Field(default=30, alias="BACKUP_RETENTION_DAYS")
     sync_stale_after_minutes: int = Field(default=180, alias="SYNC_STALE_AFTER_MINUTES")
     monthly_report_template: str = Field(
-        default=str(PROJECT_ROOT.parent / "empresa.mes.202X.docx"),
+        default=str(PROJECT_ROOT / "empresa.mes.202X.docx"),
         alias="MONTHLY_REPORT_TEMPLATE",
     )
     monthly_reports_dir: str = Field(default="data/reports", alias="MONTHLY_REPORTS_DIR")
@@ -88,7 +88,21 @@ class Settings(BaseSettings):
     @property
     def monthly_report_template_path(self) -> Path:
         path = Path(self.monthly_report_template)
-        return path if path.is_absolute() else PROJECT_ROOT / path
+        resolved = path if path.is_absolute() else PROJECT_ROOT / path
+
+        # Hasta julio de 2026 la ruta recomendada apuntaba al directorio padre.
+        # Conservamos esa configuración para que un .env antiguo siga funcionando
+        # después de trasladar la plantilla al interior del proyecto.
+        legacy_path = PROJECT_ROOT.parent / "empresa.mes.202X.docx"
+        bundled_path = PROJECT_ROOT / "empresa.mes.202X.docx"
+        if (
+            not resolved.exists()
+            and resolved.resolve() == legacy_path.resolve()
+            and bundled_path.exists()
+        ):
+            return bundled_path
+
+        return resolved
 
     @property
     def monthly_reports_path(self) -> Path:
