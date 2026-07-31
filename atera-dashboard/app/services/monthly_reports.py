@@ -88,7 +88,7 @@ class ReportSelection:
                 )
             ).rstrip(" |")
             for item in self.manual_reboots
-            if item.get("source", "manual") == "manual"
+            if item.get("source", "manual") in {"manual", "atera"}
         )
 
     @classmethod
@@ -333,6 +333,18 @@ def get_frozen_report_data(db: Session, report: MonthlyReportModel) -> dict | No
         frozen = json.loads(content.frozen_data_json)
     except (TypeError, ValueError):
         return None
+    alerts = frozen.get("alerts", [])
+    if isinstance(alerts, list):
+        for alert in alerts:
+            if not isinstance(alert, dict):
+                continue
+            alert.setdefault("member_ids", [alert["id"]] if alert.get("id") else [])
+            alert.setdefault("problem", alert.get("title") or "Sin descripción")
+            alert.setdefault("report_status", "problem")
+            try:
+                alert["occurrences"] = max(1, int(alert.get("occurrences") or 1))
+            except (TypeError, ValueError):
+                alert["occurrences"] = 1
     patches = frozen.get("patches", [])
     frozen.setdefault(
         "available_patches",
@@ -857,11 +869,29 @@ def suggested_applied_patch_date(patch_id: str, year: int, month: int) -> str:
 
 
 def parse_manual_reboots(value: str) -> list[dict[str, str]]:
-    """Convierte las filas copiables del formulario en datos estructurados."""
+    """Convierte filas manuales o un bloque copiado de Atera en reinicios.
+
+    Atera copia algunas rejillas por columnas: primero aparecen todos los
+    nombres y despues los detalles de cada equipo. La primera fecha de cada
+    bloque corresponde al ultimo reinicio y se asocia al nombre por posicion.
+    """
+    lines = [
+        (line_number, raw_line.strip())
+        for line_number, raw_line in enumerate(value.splitlines(), start=1)
+        if raw_line.strip()
+    ]
+    if not lines:
+        return []
+
+    if not any("|" in line for _, line in lines):
+        return _parse_atera_reboot_copy(lines)
+
     rows: list[dict[str, str]] = []
-    for line_number, raw_line in enumerate(value.splitlines(), start=1):
-        if not raw_line.strip():
-            continue
+    for line_number, raw_line in lines:
+        if "|" not in raw_line:
+            raise ValueError(
+                "No mezcles el bloque copiado de Atera con filas separadas por |."
+            )
         columns = [part.strip() for part in raw_line.split("|", 3)]
         columns.extend([""] * (4 - len(columns)))
         device_name, reboot_date, status, observations = columns
@@ -875,12 +905,189 @@ def parse_manual_reboots(value: str) -> list[dict[str, str]]:
                 "reboot_date": reboot_date,
                 "status": status or "Pendiente de reinicio",
                 "observations": observations,
-                "source": "manual",
+                "source": (
+                    "atera"
+                    if observations.casefold() == "último reinicio indicado por atera"
+                    else "manual"
+                ),
             }
         )
     if len(rows) > 500:
         raise ValueError("No se pueden registrar mas de 500 reinicios en un informe.")
     return rows
+
+
+_ATERA_ENGLISH_DATE_RE = re.compile(
+    r"^(?P<month>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\.?\s+"
+    r"(?P<day>\d{1,2}),\s+(?P<year>\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm))?",
+    re.IGNORECASE,
+)
+_ATERA_SPANISH_DATE_RE = re.compile(
+    r"^(?P<day>\d{1,2})\s+(?P<month>ene|feb|mar|abr|may|jun|jul|ago|sep|sept|oct|nov|dic)\.?"
+    r",?\s+(?P<year>\d{4})",
+    re.IGNORECASE,
+)
+_ATERA_NUMERIC_DATE_RE = re.compile(
+    r"^(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4})(?:\s|$)"
+)
+_ATERA_DATE_FRAGMENT_RE = re.compile(
+    r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|"
+    r"\d{1,2}\s+(?:ene|feb|mar|abr|may|jun|jul|ago|sep|sept|oct|nov|dic)\.?,?\s+\d{4}|"
+    r"(?:jan|ene|feb|mar|apr|abr|may|jun|jul|aug|ago|sep|sept|oct|nov|dec|dic)\.?\s+"
+    r"\d{1,2},\s+\d{4})",
+    re.IGNORECASE,
+)
+_ATERA_MONTHS = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+_ATERA_MONTHS_ES = {
+    "ene": 1,
+    "feb": 2,
+    "mar": 3,
+    "abr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "ago": 8,
+    "sep": 9,
+    "sept": 9,
+    "oct": 10,
+    "nov": 11,
+    "dic": 12,
+}
+_ATERA_COPY_HEADERS = {
+    "agent name",
+    "device name",
+    "equipo",
+    "nombre",
+    "nombre del agente",
+    "nombre del dispositivo",
+}
+_ATERA_DETAIL_VALUES = {
+    "en linea",
+    "en línea",
+    "online",
+    "offline",
+    "desconectado",
+    "desconectada",
+    "pc",
+    "servidor",
+    "server",
+    "mac",
+}
+
+
+def _parse_atera_reboot_copy(lines: list[tuple[int, str]]) -> list[dict[str, str]]:
+    first_detail_index = next(
+        (index for index, (_, line) in enumerate(lines) if _looks_like_atera_detail(line)),
+        None,
+    )
+
+    if first_detail_index is None:
+        names_and_dates = [
+            (line, "") for _, line in lines if not _is_atera_copy_header(line)
+        ]
+    else:
+        device_names = [
+            line
+            for _, line in lines[:first_detail_index]
+            if not _is_atera_copy_header(line)
+        ]
+        if len(device_names) > 1:
+            # Copia por columnas: los nombres estan juntos al principio y las
+            # fechas principales aparecen despues en el mismo orden.
+            reboot_dates = [
+                parsed
+                for _, line in lines
+                if (parsed := _parse_atera_primary_date(line)) is not None
+            ]
+            names_and_dates = [
+                (device_name, reboot_dates[index] if index < len(reboot_dates) else "")
+                for index, device_name in enumerate(device_names)
+            ]
+        else:
+            # Copia fila a fila: cada nombre aparece justo antes de la fecha
+            # principal de ese equipo.
+            names_and_dates = []
+            for index, (_, line) in enumerate(lines):
+                parsed = _parse_atera_primary_date(line)
+                if parsed is None or index == 0:
+                    continue
+                previous = lines[index - 1][1]
+                if not _looks_like_atera_detail(previous) and not _is_atera_copy_header(previous):
+                    names_and_dates.append((previous, parsed))
+
+    unique_items: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for device_name, reboot_date in names_and_dates:
+        key = device_name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_items.append((device_name, reboot_date))
+
+    if not unique_items:
+        raise ValueError(
+            "No se han podido detectar nombres de equipo en el texto copiado de Atera."
+        )
+    if len(unique_items) > 500:
+        raise ValueError("No se pueden registrar mas de 500 reinicios en un informe.")
+
+    return [
+        {
+            "device_name": device_name,
+            "reboot_date": reboot_date,
+            "status": "Pendiente de reinicio",
+            "observations": "Último reinicio indicado por Atera",
+            "source": "atera",
+        }
+        for device_name, reboot_date in unique_items
+    ]
+
+
+def _parse_atera_primary_date(value: str) -> str | None:
+    match = _ATERA_ENGLISH_DATE_RE.search(value)
+    if match is not None:
+        month = _ATERA_MONTHS[match.group("month").lower()]
+    else:
+        match = _ATERA_SPANISH_DATE_RE.search(value)
+        if match is not None:
+            month = _ATERA_MONTHS_ES[match.group("month").lower()]
+        else:
+            match = _ATERA_NUMERIC_DATE_RE.search(value)
+            if match is None:
+                return None
+            month = int(match.group("month"))
+    return date(int(match.group("year")), month, int(match.group("day"))).isoformat()
+
+
+def _looks_like_atera_detail(value: str) -> bool:
+    normalized = value.strip().casefold()
+    return bool(
+        _ATERA_ENGLISH_DATE_RE.search(value)
+        or _ATERA_SPANISH_DATE_RE.search(value)
+        or _ATERA_NUMERIC_DATE_RE.search(value)
+        or _ATERA_DATE_FRAGMENT_RE.search(value)
+        or normalized in _ATERA_DETAIL_VALUES
+        or re.fullmatch(r"\d+(?:[.,]\d+)?", normalized)
+        or re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}", normalized)
+        or normalized.startswith(("microsoft ", "windows ", "macos ", "linux "))
+    )
+
+
+def _is_atera_copy_header(value: str) -> bool:
+    return value.strip().casefold() in _ATERA_COPY_HEADERS
 
 
 def _normalize_manual_date(value: str, line_number: int) -> str:
@@ -897,12 +1104,17 @@ def _normalize_manual_date(value: str, line_number: int) -> str:
 def _validate_manual_reboot_dates(
     report: MonthlyReportModel, selection: ReportSelection
 ) -> None:
+    report_end = date(
+        report.report_year,
+        report.report_month,
+        calendar.monthrange(report.report_year, report.report_month)[1],
+    )
     for item in selection.manual_reboots:
         value = item.get("reboot_date")
         if not value:
             continue
         reboot_date = date.fromisoformat(value)
-        if reboot_date.year != report.report_year or reboot_date.month != report.report_month:
+        if reboot_date > report_end:
             raise ValueError(
-                "Los reinicios manuales deben tener una fecha dentro del mes del informe."
+                "La fecha del ultimo reinicio no puede ser posterior al mes del informe."
             )

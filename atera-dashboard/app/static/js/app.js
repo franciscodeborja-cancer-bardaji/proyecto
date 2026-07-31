@@ -53,6 +53,40 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  document.querySelectorAll("form.report-form").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      const submitter = event.submitter;
+      if (!submitter || submitter.value !== "generate_conclusions") {
+        return;
+      }
+      event.preventDefault();
+      if (form.dataset.aiSubmitting === "true") {
+        return;
+      }
+      form.dataset.aiSubmitting = "true";
+      form.setAttribute("aria-busy", "true");
+
+      const action = document.createElement("input");
+      action.type = "hidden";
+      action.name = "action";
+      action.value = "generate_conclusions";
+      form.appendChild(action);
+
+      const status = form.querySelector("[data-ai-processing-status]");
+      if (status) {
+        status.hidden = false;
+      }
+      submitter.textContent = "Procesando con AIKIT…";
+      form.querySelectorAll('button[type="submit"]').forEach((button) => {
+        button.disabled = true;
+      });
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => form.submit());
+      });
+    });
+  });
+
   const severityRank = {
     "critica": 4,
     "critico": 4,

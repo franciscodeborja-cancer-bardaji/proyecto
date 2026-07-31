@@ -1,55 +1,55 @@
-# Servicios y Lógica de Negocio
+# Servicios y reglas de negocio
 
-La carpeta `app/services/` contiene el "cerebro" del Atera Dashboard. Aquí reside toda la lógica independiente de la base de datos o de las rutas HTTP.
+La carpeta `app/services/` concentra integraciones, transformaciones y reglas. Las rutas deben limitarse a validar entrada HTTP, abrir la sesión, llamar a estos servicios y construir la respuesta.
 
-* `reboot_ingest.py`: valida y guarda en SQLite los estados diarios de reinicio
-  recibidos desde PowerShell, actualizando de forma idempotente el registro del
-  mismo equipo y dia.
+## Sincronización y datos
 
-## Resumen de Módulos
+| Módulo | Responsabilidad | Invariantes de mantenimiento |
+|---|---|---|
+| `atera_client.py` | HTTP, autorización, paginación y endpoints de Atera | Límite de 100 páginas; errores se convierten en `AteraAPIError`; no registrar el token. |
+| `data_provider.py` | Elegir mock/real, consultar Atera y normalizar a schemas | Un fallo produce fallback visible; no persiste. Parches se consultan con concurrencia limitada y caché de 10 minutos. |
+| `sync_service.py` | Transacción, upserts, reconciliación e histórico | Mock o fallos no resuelven datos reales. Una fotografía por equipo/día. No cerrar el ciclo de parches de equipos cuya consulta falló. |
+| `dashboard_data.py` | Leer SQLite y crear `DashboardData` | `Machine Status Unknown` se conserva en base pero no se muestra. Los agregados se recalculan desde filas actuales. |
+| `runtime_data.py` | Preferir una fotografía almacenada y usar proveedor solo si la base está vacía | Los datos persistidos prevalecen sobre mock/fallback. |
+| `sync_status.py` | Resumir último éxito, último intento y obsolescencia | El umbral procede de `SYNC_STALE_AFTER_MINUTES`. |
+| `mock_data.py` | Dataset de interfaz sin credenciales | Nunca usar como evidencia, auditoría o sustituto persistente. |
 
-### `atera_client.py`
-Este módulo actúa como el cliente de la API oficial de Atera.
-*   Utiliza `httpx` para hacer peticiones HTTP (GET).
-*   Se encarga de inyectar las cabeceras de autorización (`ATERA_API_KEY`) definidas en la configuración (`app/config.py`).
-*   Implementa una lógica de paginación implícita para obtener listas completas (como `/customers`, `/agents`, y `/alerts`).
-*   Solo maneja la extracción de datos crudos (en forma de diccionarios) y lanza errores en caso de respuestas no exitosas.
+`datetime_utils.py` convierte fechas externas de forma tolerante y normaliza a ISO. Los datetimes persistidos son UTC; la interfaz y los informes los presentan en horario de Madrid.
 
-### `sync_service.py`
-El orquestador de la sincronización de datos.
-*   Crea una instancia de `AteraClient`.
-*   Obtiene empresas (Customers), equipos (Agents) filtrados por los IDs de cliente configurados (`ATERA_CUSTOMER_IDS`), y alertas activas.
-*   Mapea los datos crudos a modelos de SQLAlchemy y los guarda en SQLite en transacciones seguras.
-*   Conserva como histórico las alertas que desaparecen de una respuesta real
-    correcta, marcándolas como resueltas en el momento de la reconciliación.
-    Los fallos de Atera y los datos mock no alteran el estado de alertas reales.
-*   Guarda una fotografía diaria por equipo y mantiene el ciclo de vida de los
-    parches. Si falla la consulta de parches de un equipo, no marca sus parches
-    anteriores como desaparecidos.
-*   Actualiza el modelo `SyncRunModel` para mantener un registro de si la sincronización tuvo éxito o falló.
+## Priorización y alertas
 
-### `scoring.py`
-Responsable del cálculo de "puntos de dolor" o urgencia (`priority_score`).
-*   Analiza equipos para buscar características críticas: si es servidor (`is_server`), si necesita parches (`pending_patches`), o si necesita reinicio.
-*   Analiza alertas para asignarles peso dependiendo de su severidad (ej. "Critical", "Warning") y su tipo.
-*   El objetivo final es sumar estos puntos a nivel de `Empresa` para que en el Dashboard, las empresas más afectadas o en mayor riesgo aparezcan primero (estado `alerta` vs `correcto`).
+`scoring.py` calcula `priority_score` a partir de alertas, equipos afectados, servidores, parches y reinicios. `status_from_score()` traduce el resultado al estado de empresa. Cualquier cambio debe acompañarse de ejemplos que cubran cero, límites y combinación de señales.
 
-### `alert_grouping.py`
-Atera genera múltiples alertas que muchas veces son repetitivas (ej. "CPU usage high" 10 veces en un día para el mismo equipo).
-*   Este servicio toma una lista plana de alertas y las agrupa por `Empresa` -> `Equipo` -> `Tipo de Alerta`.
-*   Cuenta la frecuencia de aparición, y calcula las fechas desde que se vio por primera vez hasta la última vez.
-*   Esto limpia la interfaz y permite a los técnicos ver los problemas reales subyacentes.
+`alert_grouping.py` agrupa por empresa, equipo y tipo, calcula severidad máxima, recuento y primera/última observación. Cambiar la clave modifica dashboard, detalle, CSV e informes, por lo que requiere una prueba de compatibilidad.
 
-### `data_provider.py` y `mock_data.py`
-Patrón de abstracción crucial del proyecto.
-*   `DataProvider` define la interfaz para obtener los datos que la UI necesita (listas de empresas, detalle de una empresa, exportaciones CSV).
-*   `DbDataProvider` extrae y formatea esta información consultando la base de datos local SQLite mediante SQLAlchemy.
-*   `MockDataProvider` (usando `mock_data.py`) genera datos falsos al vuelo.
-*   La lógica decide cuál usar: si hay sincronizaciones previas en SQLite, usa `DbDataProvider`. Si no las hay, e intentar conectar con Atera falla o está en modo desarrollo (`USE_MOCK_DATA=true`), inyecta el `MockDataProvider`.
+## Informes mensuales
 
-### `dashboard_data.py`
-Un módulo orquestador intermedio que utiliza el proveedor de datos configurado para empaquetar toda la información (empresas calculadas, estadísticas, agrupar alertas) en un solo diccionario gigante estructurado que se pasará directamente al contexto de Jinja2 para su renderización en la página principal (`/`).
+| Módulo | Responsabilidad |
+|---|---|
+| `monthly_reports.py` | Periodos, borradores, selección, candidatos, cierre/reapertura, congelación, agrupación diaria y entrada manual de reinicios. |
+| `report_business_rules.py` | Clasificación sugerida de incidencias, filtro/prioridad de parches y estado inicial. |
+| `report_dates.py` | Parseo, redondeo y presentación de fechas sin segundos en horario de Madrid. |
+| `monthly_report_docx.py` | Rellenar portada, textos, tablas, cabeceras y campos del Word desde una instantánea cerrada. |
+| `aikit_conclusions.py` | Minimización, prompt, llamada con reintentos, validación de respuesta y metadatos seguros. |
 
-### `datetime_utils.py` y `runtime_data.py`
-*   `datetime_utils`: Pequeñas utilidades para formatear fechas y calcular diferencias de tiempo (ej. "hace 2 horas") en español para la UI.
-*   `runtime_data`: Variables globales simples (como si se está usando Mock Data o el estado de la última sincronización en memoria) para mostrar indicadores globales en el layout.
+Reglas que no deben perderse:
+
+- las alertas se agrupan por problema, equipo y día para el informe;
+- los equipos desconectados solo entran como candidatos tras más de 15 días sin actividad;
+- los drivers menores de Intel/Realtek se omiten salvo criticidad; KB y seguridad tienen prioridad;
+- que un parche deje de aparecer no demuestra su instalación: el técnico confirma estado y fecha;
+- la fecha automática de un parche confirmado es determinista y cae entre los días 1 y 30 del periodo;
+- cerrar bloquea cambios y congela el contenido; reabrir elimina la instantánea cerrada para producir otra versión;
+- una conclusión de AIKIT nunca sobrescribe texto existente y siempre necesita revisión humana.
+
+La documentación extensa del contrato de IA está en [INTEGRACION_IA.md](INTEGRACION_IA.md).
+
+## Reinicios, copias y operaciones
+
+`reboot_ingest.py` valida empresa, normaliza UTC y hace upsert diario por empresa/equipo. `backup_service.py` utiliza la API de backup de SQLite, por lo que puede crear una copia consistente con la aplicación abierta. Solo elimina archivos propios `atera_dashboard_*.sqlite` que superen la retención configurada.
+
+`app/cli.py` es el adaptador de consola: `sync` devuelve código 0 solo en éxito y `backup` devuelve código 0 solo si crea una copia. Los scripts PowerShell dependen de estos códigos para las tareas programadas.
+
+## Cómo añadir o cambiar una regla
+
+Mantén la función pura cuando sea posible, introduce el caso real anonimizado en tests y revisa todos sus consumidores con `rg`. Las rutas y plantillas no son un lugar adecuado para duplicar clasificación, fechas o filtros. Si una regla cambia una selección ya guardada, implementa compatibilidad o migración explícita: `test_report_compatibility.py` protege formatos históricos conocidos.

@@ -1,73 +1,100 @@
-# Guía de Desarrollo y Testing
+# Desarrollo y pruebas
 
-Esta guía está dirigida a desarrolladores que necesiten realizar mantenimiento, corregir errores o agregar nuevas funcionalidades al **Atera Dashboard MVP**.
+## Preparación
 
-## Requisitos Previos
+El proyecto requiere Python 3.11 o posterior y usa `uv.lock` para fijar dependencias. En Windows, ejecuta `instalar.bat`; es el mismo camino que debe seguir un equipo limpio. Desde consola, el equivalente es:
 
-*   **Python 3.11+**.
-*   **uv**: Es el gestor de paquetes y entornos que se utiliza en este proyecto (reemplazando pip/virtualenv/poetry por razones de velocidad). Puedes instalarlo siguiendo la [documentación oficial de uv](https://github.com/astral-sh/uv).
+```powershell
+uv sync --frozen
+Copy-Item .env.example .env   # solo si .env no existe
+```
 
-## Configuración del Entorno Local
+`uv sync --frozen` falla si `pyproject.toml` y el lock no coinciden, algo deseable en instalación y CI. Después de cambiar dependencias ejecuta `uv lock`, revisa el diff de `uv.lock` y vuelve a sincronizar.
 
-1.  **Clonar el repositorio** y acceder a la carpeta del proyecto (`atera-dashboard`).
-2.  **Sincronizar dependencias e instalar el entorno virtual**:
-    Ejecuta el siguiente comando. `uv` leerá el archivo `pyproject.toml` y creará un entorno virtual (`.venv`) con las dependencias necesarias.
-    ```bash
-    uv sync
-    ```
-3.  **Configurar Variables de Entorno**:
-    Copia el archivo de ejemplo para crear tu configuración local.
-    ```bash
-    cp .env.example .env
-    ```
-    Edita `.env` según tus necesidades.
-    *   Si no tienes acceso a la API de Atera, deja `USE_MOCK_DATA=true`. El sistema levantará con datos generados aleatoriamente.
-    *   Si necesitas probar con datos reales, cambia a `USE_MOCK_DATA=false` y asegúrate de conseguir una `ATERA_API_KEY` válida y definir los `ATERA_CUSTOMER_IDS` (separados por coma) que deseas consultar.
+Para desarrollo con recarga:
 
-## Levantar el Servidor en Modo Desarrollo
-
-Para iniciar la aplicación con recarga automática en caliente (hot-reload) ante cambios en el código:
-
-```bash
+```powershell
 uv run uvicorn app.main:app --reload
 ```
 
-Abre tu navegador en `http://127.0.0.1:8000`.
+`iniciar.bat` es el arranque operativo sin `--reload`. También acepta argumentos adicionales de Uvicorn, por ejemplo `iniciar.bat --reload`, pero no uses recarga automática en operación diaria.
 
-## Ejecución de Pruebas (Testing)
+## Pruebas
 
-El proyecto utiliza el módulo nativo `unittest` de Python. Los tests se encuentran en el directorio `tests/`. Es crucial ejecutarlos antes de enviar (commit) cualquier código para asegurar que no se haya roto lógica existente (especialmente la de cálculo de scores y agrupación de alertas).
+La suite usa `unittest` y bases SQLite temporales o en memoria. No necesita Atera ni AIKIT reales.
 
-Para ejecutar toda la suite de pruebas:
+```powershell
+# Todo
+uv run python -m unittest discover -s tests
 
-```bash
+# Un módulo
+uv run python -m unittest tests.test_report_business_rules
+
+# Una clase o un caso
+uv run python -m unittest tests.test_aikit_conclusions.AIKitConclusionTests
+uv run python -m unittest tests.test_phase3.Phase3Tests.test_dashboard_renders_successfully
+```
+
+| Archivo | Cobertura principal |
+|---|---|
+| `test_phase3.py` | sincronización, persistencia, rutas, formularios, cierre y Word |
+| `test_report_business_rules.py` | falsos positivos, parches y fechas |
+| `test_aikit_conclusions.py` | anonimización, validación, reintentos y ruta AIKIT |
+| `test_report_compatibility.py` | lectura de selecciones históricas |
+
+Antes de entregar un cambio, ejecuta toda la suite. Para cambios de interfaz comprueba además dashboard, detalle, exportaciones e informes en el navegador. Para Word, abre el documento generado: una prueba de contenido no sustituye la revisión visual de tablas, saltos y cabeceras.
+
+## Convenciones de capas
+
+- `routes`: HTTP, parámetros, códigos y redirecciones.
+- `services`: reglas, integraciones y transformaciones reutilizables.
+- `models`: persistencia; `schemas`: contratos internos validados.
+- `templates/static`: presentación, sin decisiones de negocio autoritativas.
+- `config.py`: toda variable de entorno, con `.env.example` y documentación sincronizadas.
+
+Usa fechas con zona horaria y conserva UTC en persistencia. La presentación de Madrid debe pasar por las utilidades existentes. No compares títulos externos sin normalización cuando una regla de negocio dependa de mayúsculas o acentos.
+
+## Cambios frecuentes
+
+### Campo nuevo de Atera
+
+1. Confirma nombre y semántica en el portal oficial exigido por `AGENTS.md`.
+2. Actualiza el mapeo tolerante en `data_provider.py` y el schema interno.
+3. Si se persiste, diseña una migración de SQLite; `create_all()` no altera tablas existentes.
+4. Actualiza snapshot/modelo, lectura desde DB y mock cuando proceda.
+5. Añade una prueba con payload anonimizado y prueba ausencia/nulos.
+6. Revisa exportaciones, informes y documentación de datos.
+
+### Regla de informe
+
+Modifica `monthly_reports.py` o `report_business_rules.py`, no la plantilla. Protege selecciones antiguas si cambia el JSON y añade un caso a `test_report_compatibility.py`. Comprueba borrador, cierre, reapertura y Word.
+
+### Ruta o pantalla
+
+Crea o amplía el router, delega la lógica, registra rutas nuevas en `main.py`, añade la plantilla y una prueba con `TestClient`. Documenta método, path, errores y autorización.
+
+### Dependencia
+
+```powershell
+uv add nombre-paquete
+uv sync --frozen
 uv run python -m unittest discover -s tests
 ```
 
-Si deseas ejecutar un archivo de test específico:
-```bash
-uv run python -m unittest tests.test_scoring
+Justifica la dependencia y evita dos librerías para la misma función. `pyproject.toml` declara dependencias directas; `uv.lock` fija todo el grafo.
+
+## Base de desarrollo
+
+Para reiniciar únicamente una base descartable, detén el servidor y conserva antes cualquier dato necesario. Después elimina `data/atera_dashboard.sqlite` y sus archivos `-wal`/`-shm`, y arranca de nuevo. Nunca uses este procedimiento sobre la base operativa: restaura/migra con una copia verificada según [BASE_DE_DATOS.md](BASE_DE_DATOS.md).
+
+## Diagnóstico
+
+```powershell
+uv --version
+.venv\Scripts\python.exe --version
+uv run python -c "from app.main import app; print(app.title)"
+uv run python -m app.cli sync
+uv run python -m app.cli backup
 ```
 
-## Guía Básica: ¿Cómo añadir una nueva funcionalidad?
-
-### 1. Añadir un nuevo dato que viene de Atera
-Si descubres que necesitas extraer un nuevo campo de un dispositivo que Atera devuelve en su API pero el dashboard actualmente ignora:
-1.  **Modifica el Modelo**: Ve a `app/models/__init__.py` y añade la columna correspondiente en `DeviceModel` (ej. `bios_version = mapped_column(String, nullable=True)`).
-2.  **Borra la base de datos local**: Como es un MVP con SQLite y sin sistema de migraciones complejo (como Alembic), simplemente elimina el archivo `data/atera_dashboard.sqlite`.
-3.  **Ajusta el Mapeo**: Ve a `app/services/sync_service.py` y asegúrate de extraer esa nueva clave del diccionario crudo que viene de la API de Atera y asignarla a la instancia del modelo antes de guardarlo en base de datos.
-4.  **Actualiza el Mock (Opcional pero recomendado)**: En `app/services/mock_data.py`, añade la generación aleatoria de ese nuevo dato para que el modo offline siga funcionando igual al modo real.
-5.  **Añadir a la Vista**: Edita `app/templates/company_detail.html` para mostrar el nuevo dato en la tabla correspondiente.
-
-### 2. Añadir una nueva ruta o sección
-1.  Crea el nuevo archivo HTML en `app/templates/nueva_seccion.html` (o usa uno existente).
-2.  Si aplica, añade un nuevo enrutador (Router) en la carpeta `app/routes/`.
-3.  Registra (include_router) el nuevo router en `app/main.py`.
-
-## Limpieza de Base de Datos
-Al desarrollar y probar sincronizaciones repetidamente, es posible que quieras limpiar los datos.
-Con el servidor detenido, simplemente borra el archivo:
-```bash
-rm -f data/atera_dashboard.sqlite
-```
-Al reiniciar la app, se creará un archivo nuevo vacío.
+Si un test depende de `.env`, limpia la caché de `get_settings()` y aísla variables. No realices llamadas externas desde la suite. No incluyas payloads reales sin anonimizar en fixtures, logs o mensajes de error.

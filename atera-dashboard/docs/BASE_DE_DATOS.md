@@ -1,118 +1,55 @@
-# Base de Datos y Modelos
+# Base de datos
 
-Este documento detalla la estructura de la base de datos utilizada en el Atera Dashboard MVP, así como su gestión mediante SQLAlchemy.
+## Conexión y ciclo de vida
 
-## Configuración y Conexión (`app/db.py`)
+Por defecto SQLAlchemy abre `data/atera_dashboard.sqlite`. `app/db.py` resuelve una URL `sqlite:///./...` desde la raíz `atera-dashboard`, crea el directorio padre y configura `check_same_thread=False`. Cada petición obtiene una sesión mediante `get_db()` y la cierra al terminar.
 
-La aplicación utiliza **SQLAlchemy** 2.0+ como ORM (Object-Relational Mapper) y, por defecto, se conecta a una base de datos **SQLite** local.
+`init_db()` se ejecuta durante el lifespan de FastAPI y antes de los comandos CLI. Importa `app.models` y llama a `Base.metadata.create_all()`. Esto solo crea objetos ausentes: no renombra, elimina ni añade columnas a una tabla existente. No hay Alembic.
 
-*   **Archivo físico**: Se crea automáticamente en `data/atera_dashboard.sqlite` en la raíz del proyecto (gestionado por la variable de entorno `DATABASE_URL`).
-*   **Inicialización**: La función `init_db()` se llama al arrancar la aplicación (`main.py`) para asegurar que todas las tablas existan llamando a `Base.metadata.create_all()`.
-*   **Inyección de dependencias**: La función `get_db()` provee una sesión (`Session`) para las peticiones de FastAPI (yield-based).
+## Tablas
 
-## Esquema y Modelos (`app/models/__init__.py`)
+| Tabla/modelo | Clave e identidad | Contenido y ciclo de vida |
+|---|---|---|
+| `companies` / `CompanyModel` | `id` externo | Nombre, estado, puntuación y última sincronización. |
+| `devices` / `DeviceModel` | `id` externo | Empresa, equipo, SO, IP, conexión, tipo, parches y reinicio actual. |
+| `alerts` / `AlertModel` | ID interno determinista; `external_id` indexado | Identidad externa, empresa/equipo, título, severidad, estado, fechas Atera/locales y `raw_json`. Se conserva al resolverse. |
+| `device_daily_snapshots` / `DeviceDailySnapshotModel` | entero; único `(device_id, snapshot_date)` | Una fotografía real por equipo/día con estado, reinicio, parches y hardware. Se actualiza si hay otra sync ese día. |
+| `device_patches` / `DevicePatchModel` | ID determinista por equipo/parche | Nombre, KB, clase, estado del proveedor y primera/última observación. `is_active=false` significa que dejó de reportarse, no que se instaló. |
+| `pending_reboot_events` / `PendingRebootEventModel` | entero; único `(company_id, device_name, detected_on)` | Último estado diario recibido, observaciones, fuente y recepción. |
+| `sync_runs` / `SyncRunModel` | entero autoincremental | Origen, inicio/fin, éxito, contadores y error seguro. |
+| `monthly_reports` / `MonthlyReportModel` | entero; único `(company_id, report_year, report_month)` | Estado `draft/closed`, responsable y textos manuales. |
+| `monthly_report_contents` / `MonthlyReportContentModel` | `report_id` uno a uno | `selection_json`, instantánea `frozen_data_json` y fecha de cierre. |
 
-El esquema de datos está diseñado para ser un almacén local rápido de los datos obtenidos desde Atera.
+Las claves foráneas enlazan empresas, equipos e informes. El modelo declara índices para agrupación de alertas, fotografías por empresa/fecha, parches activos y reinicios por empresa/fecha. SQLAlchemy no define relaciones ORM; las consultas usan IDs y selects explícitos.
 
-### 1. Modelo `CompanyModel` (`companies`)
-Almacena la información de los clientes (empresas).
-*   `id`: String. ID de la empresa en Atera (ej. "122").
-*   `name`: Nombre de la empresa.
-*   `status`: Estado general calculado ("correcto", "alerta", etc.).
-*   `priority_score`: Puntuación numérica que indica la urgencia/criticidad de la empresa.
-*   `last_sync_at`: Cuándo fue la última vez que se sincronizó desde Atera.
+## Semántica histórica
 
-### 2. Modelo `DeviceModel` (`devices`)
-Almacena la información de los equipos o agentes monitoreados por Atera.
-*   `id`: ID del dispositivo en Atera.
-*   `company_id`: Clave foránea a `companies.id`.
-*   `name`: Nombre del equipo en la red (hostname).
-*   `device_type`: Tipo de dispositivo (ej. Servidor, Estación de trabajo).
-*   `os`, `ip`, `last_seen`: Datos básicos de red y sistema.
-*   `is_server`: Booleano, de vital importancia para el cálculo de prioridades (los servidores tienen mayor peso).
-*   `pending_patches`: Número de parches faltantes.
-*   `pending_reboot`: Indica si el equipo requiere un reinicio.
+- Una sincronización real correcta actualiza abiertos/resueltos y puede marcar como resuelta una alerta que desaparece. Si Atera proporciona fecha de archivo se conserva; en caso contrario la reconciliación es una aproximación temporal.
+- Un fallo externo o una carga mock nunca resuelve alertas reales ni crea fotografías operativas.
+- Si falla la consulta de parches de un equipo, sus parches anteriores no se marcan ausentes.
+- `Machine Status Unknown` se conserva para histórico, pero se filtra en dashboard, detalle e informe.
+- Un informe cerrado se lee desde `frozen_data_json`; no se reconstruye con el estado vivo. Reabrir elimina esa instantánea para crear una versión nueva.
 
-### 3. Modelo `AlertModel` (`alerts`)
-Almacena las alertas disparadas en los equipos.
-*   `id`: ID interno único generado para la alerta.
-*   `external_id`: ID original de la alerta en Atera.
-*   `company_id`, `company_name`: Relación y nombre redundante para consultas rápidas.
-*   `device_id`, `device_name`: Relación y nombre del equipo afectado.
-*   `alert_type`: El tipo o categoría de la alerta (ej. "CPU Usage", "Disk Space").
-*   `title`: Mensaje o descripción de la alerta.
-*   `severity`: Gravedad de la alerta ("Critical", "Warning", etc.).
-*   `status`: Estado de la alerta ("Open", "Resolved").
-*   `created_at_atera`: Momento de creación reportado por Atera.
-*   `resolved_at_atera`: Momento de resolución reportado por Atera o, cuando la
-    API solo devuelve alertas abiertas, primera sincronización correcta en la
-    que la alerta dejó de aparecer. En este último caso es una aproximación.
-*   `first_seen_at`, `last_seen_at`: Tiempos de registro locales en nuestra base de datos.
-*   `raw_json`: Guarda la respuesta cruda de la API de Atera en formato JSON para posible depuración futura.
+`raw_json` puede contener información sensible del proveedor. No debe exportarse ni copiarse a logs o fixtures sin anonimización.
 
-Las alertas no se eliminan cuando dejan de estar abiertas. Tras cada
-sincronización real correcta se conservan como histórico y pasan a estado
-`resolved`. Un fallo de Atera o una carga de datos mock nunca resuelve alertas
-reales.
+## Cambios de esquema
 
-### 4. Modelo `DeviceDailySnapshotModel` (`device_daily_snapshots`)
+Para cualquier cambio en una base que deba conservar histórico:
 
-Guarda una única fotografía por equipo y día tras una sincronización real
-correcta. Incluye estado, última conexión, último reinicio, parches pendientes,
-sistema operativo, versión, build, procesador y memoria. Las sincronizaciones
-posteriores del mismo día actualizan esa fotografía en lugar de duplicarla.
+1. detén procesos de escritura y crea/verifica una copia;
+2. documenta esquema origen, destino, transformación y reversión;
+3. implementa una migración idempotente sobre una copia de prueba;
+4. comprueba recuentos, restricciones, rutas e informes antes y después;
+5. despliega una sola vez y conserva la copia hasta validar operación.
 
-### 5. Modelo `DevicePatchModel` (`device_patches`)
+Borrar `data/atera_dashboard.sqlite` solo es aceptable para una base local descartable. Añadir una columna al modelo y reiniciar no migra la tabla existente.
 
-Conserva el ciclo de vida de cada parche observado por equipo: nombre, KB,
-clasificación, estado indicado por Atera, primera y última detección y momento
-en el que dejó de aparecer. La ausencia se registra como `is_active=false`; no
-se interpreta automáticamente como instalación completada.
+## Copias y restauración
 
-### 6. Modelo `PendingRebootEventModel` (`pending_reboot_events`)
+`python -m app.cli backup` llama a `sqlite3.Connection.backup()`, que produce una copia consistente incluso con la aplicación abierta. No copies el archivo SQLite activo con una operación de archivos como mecanismo habitual. La retención elimina únicamente `atera_dashboard_*.sqlite` antiguos en `BACKUP_DIR`.
 
-Registra el ultimo estado diario enviado por PowerShell para cada empresa y
-equipo. Conserva `detected_at`, el indicador `pending`, las observaciones y la
-fuente. La restriccion unica por empresa, equipo y dia hace que ejecuciones
-repetidas actualicen el registro en vez de duplicarlo.
+Para verificar una copia, ábrela con SQLite en un entorno aislado y ejecuta al menos `PRAGMA integrity_check;`, recuentos de tablas críticas y una lectura de informe cerrado. Para restaurar, detén servidor y tareas, conserva el archivo actual y coloca una copia verificada en la ruta de `DATABASE_URL`.
 
-### 7. Modelo `SyncRunModel` (`sync_runs`)
-Almacena el historial de las sincronizaciones ejecutadas. Es un log para saber qué pasó y cuándo.
-*   `id`: Autoincremental.
-*   `source`: Origen de la sincronización (ej. "Atera API").
-*   `started_at`, `finished_at`: Control de tiempos.
-*   `success`: Indica si la sincronización terminó con éxito o falló.
-*   `customers_count`, `devices_count`, `alerts_count`: Métricas de la cantidad de registros procesados.
-*   `error_message`: Si `success` es `False`, contiene la traza o mensaje del error.
+## Evolución
 
-### 8. Modelo `MonthlyReportModel` (`monthly_reports`)
-
-Guarda un unico borrador por empresa, ano y mes. Conserva los campos manuales
-del informe comun: tecnico responsable, visitas y actuaciones, observaciones y
-conclusiones. Los indicadores automaticos no se duplican en esta tabla; se
-calculan desde las alertas, parches y fotografias diarias del periodo.
-
-### 9. Modelo `MonthlyReportContentModel` (`monthly_report_contents`)
-
-Complementa al informe mensual con la seleccion realizada por el tecnico y el
-contenido congelado al cerrar el mes.
-
-* `report_id`: relacion uno a uno con `monthly_reports`.
-* `selection_json`: identificadores de incidencias agrupadas, parches y equipos
-  elegidos, clasificaciones, estados y fechas confirmadas de parches aplicados,
-  y reinicios introducidos por el tecnico mientras el informe sigue en borrador.
-* `frozen_data_json`: copia completa de los datos seleccionados y de los campos
-  manuales en el momento del cierre.
-* `closed_at`: fecha y hora del cierre.
-
-Un informe cerrado se lee siempre desde `frozen_data_json`. Las sincronizaciones
-posteriores pueden actualizar el historico general, pero no cambian esa version.
-La accion de reabrir devuelve el informe a borrador y elimina la instantanea
-cerrada para permitir incorporar datos nuevos y cerrar otra version del mismo
-periodo. Los Word descargados previamente no se modifican.
-
-## Consideraciones Adicionales
-
-*   **Zonas horarias**: Todos los campos de fecha y hora (`DateTime`) utilizan la zona horaria UTC (`timezone=True`) y se inicializan con `datetime.now(UTC)`.
-*   **Índices**: Se ha definido un índice compuesto explícito en la tabla `alerts`: `Index("ix_alerts_company_device_type", AlertModel.company_id, AlertModel.device_name, AlertModel.alert_type)`. Este índice optimiza considerablemente las consultas de agrupación de alertas que se muestran en el dashboard y detalle de empresas.
-*   **Persistencia**: El archivo SQLite no se destruye entre reinicios. Si necesitas empezar de cero durante el desarrollo local, simplemente detén el servidor, elimina `data/atera_dashboard.sqlite` y reinicia. La base se recreará en blanco.
+SQLite encaja con una instancia y baja concurrencia. Antes de múltiples procesos, alta escritura o acceso en red, migra a una base servidor con transacciones y backups administrados. El servicio de backup actual rechaza motores que no sean SQLite en disco y tendrá que sustituirse junto con esa migración.

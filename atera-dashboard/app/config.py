@@ -40,6 +40,36 @@ class Settings(BaseSettings):
         default="",
         alias="PENDING_REBOOT_INGEST_TOKEN",
     )
+    aikit_api_key: str | None = Field(default=None, alias="AIKIT_API_KEY")
+    aikit_base_url: str = Field(
+        default="https://cms.aikit.es",
+        alias="AIKIT_BASE_URL",
+    )
+    aikit_model: str = Field(default="aikit/expert", alias="AIKIT_MODEL")
+    aikit_timeout_seconds: float = Field(
+        default=90,
+        alias="AIKIT_TIMEOUT_SECONDS",
+        gt=0,
+        le=120,
+    )
+    aikit_max_tokens: int = Field(
+        default=8_000,
+        alias="AIKIT_MAX_TOKENS",
+        ge=100,
+        le=16_000,
+    )
+    aikit_temperature: float = Field(
+        default=0.2,
+        alias="AIKIT_TEMPERATURE",
+        ge=0,
+        le=2,
+    )
+    aikit_max_retries: int = Field(
+        default=2,
+        alias="AIKIT_MAX_RETRIES",
+        ge=0,
+        le=5,
+    )
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",

@@ -1,7 +1,7 @@
 from datetime import date
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -9,6 +9,10 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.models import CompanyModel
+from app.services.aikit_conclusions import (
+    AIKitConclusionError,
+    generate_report_conclusions,
+)
 from app.services.monthly_report_docx import generate_monthly_report_docx
 from app.services.monthly_reports import (
     ReportClosedError,
@@ -27,6 +31,7 @@ from app.services.monthly_reports import (
 )
 
 router = APIRouter(prefix="/reports")
+REPORT_FORM_MAX_FIELDS = 5_000
 
 
 @router.get("", response_class=HTMLResponse)
@@ -38,6 +43,11 @@ async def reports_index(
     saved: bool = False,
     closed: bool = False,
     reopened: bool = False,
+    ai_generated: bool = False,
+    ai_error: bool = False,
+    ai_preserved: bool = False,
+    ai_fallback: bool = False,
+    ai_error_reason: str | None = None,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     today = date.today()
@@ -76,7 +86,27 @@ async def reports_index(
         report_content = get_report_content(db, report)
 
     notice = None
-    if closed:
+    if ai_error:
+        reason = ai_error_reason or "La respuesta no ha superado la validación."
+        notice = (
+            "warning",
+            "El borrador se ha guardado, pero AIKIT no ha completado las conclusiones. "
+            f"Motivo: {reason} Puedes volver a intentarlo o redactarlas manualmente.",
+        )
+    elif ai_preserved:
+        notice = (
+            "info",
+            "Las conclusiones existentes se han conservado. Vacía el campo si quieres "
+            "generar un borrador nuevo con IA.",
+        )
+    elif ai_generated:
+        message = (
+            "Conclusiones generadas como borrador. Revísalas antes de cerrar el informe."
+        )
+        if ai_fallback:
+            message += " AIKIT ha utilizado un modelo alternativo."
+        notice = ("warning" if ai_fallback else "success", message)
+    elif closed:
         notice = (
             "success",
             "Version cerrada. Los datos no cambiaran hasta que decidas reabrir el informe.",
@@ -116,24 +146,28 @@ async def update_report(
     company_id: str,
     year: int,
     month: int,
-    action: str = Form(default="save"),
-    prepared_by: str = Form(default=""),
-    visits: str = Form(default=""),
-    observations: str = Form(default=""),
-    conclusions: str = Form(default=""),
-    manual_reboots_text: str = Form(default=""),
-    selected_alert_ids: list[str] = Form(default=[]),
-    selected_patch_ids: list[str] = Form(default=[]),
-    selected_applied_patch_ids: list[str] = Form(default=[]),
-    selected_offline_device_ids: list[str] = Form(default=[]),
-    selected_legacy_device_ids: list[str] = Form(default=[]),
-    selected_reboot_device_ids: list[str] = Form(default=[]),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     company = db.get(CompanyModel, company_id)
     if company is None:
         raise HTTPException(status_code=404, detail="Empresa no encontrada")
-    form_data = await request.form()
+    # El informe puede mostrar cientos de candidatos de parches. Cada fila
+    # aporta varios controles y supera con facilidad el limite predeterminado
+    # de 1.000 campos de Starlette antes de entrar en esta ruta. Se amplía solo
+    # para este formulario, manteniendo un límite explícito y acotado.
+    form_data = await request.form(max_fields=REPORT_FORM_MAX_FIELDS)
+    action = _form_text(form_data, "action", "save")
+    prepared_by = _form_text(form_data, "prepared_by")
+    visits = _form_text(form_data, "visits")
+    observations = _form_text(form_data, "observations")
+    conclusions = _form_text(form_data, "conclusions")
+    manual_reboots_text = _form_text(form_data, "manual_reboots_text")
+    selected_alert_ids = _form_list(form_data, "selected_alert_ids")
+    selected_patch_ids = _form_list(form_data, "selected_patch_ids")
+    selected_applied_patch_ids = _form_list(form_data, "selected_applied_patch_ids")
+    selected_offline_device_ids = _form_list(form_data, "selected_offline_device_ids")
+    selected_legacy_device_ids = _form_list(form_data, "selected_legacy_device_ids")
+    selected_reboot_device_ids = _form_list(form_data, "selected_reboot_device_ids")
     alert_classifications = _dynamic_form_values(
         form_data, "alert_classification__", {"problem", "false_positive"}
     )
@@ -191,7 +225,32 @@ async def update_report(
             selection=selection,
         )
         query_result = "saved=true"
-        if action == "close":
+        if action == "generate_conclusions":
+            if conclusions.strip():
+                query_result = "saved=true&ai_preserved=true"
+            else:
+                data = build_monthly_report_data(db, company_id, year, month)
+                try:
+                    generated = await generate_report_conclusions(data, selection)
+                except AIKitConclusionError as exc:
+                    reason = quote(str(exc), safe="")
+                    query_result = f"saved=true&ai_error=true&ai_error_reason={reason}"
+                else:
+                    save_monthly_report(
+                        db,
+                        company_id,
+                        year,
+                        month,
+                        prepared_by=prepared_by,
+                        visits=visits,
+                        observations=observations,
+                        conclusions=generated.text,
+                        selection=selection,
+                    )
+                    query_result = "saved=true&ai_generated=true"
+                    if generated.fallback_model:
+                        query_result += "&ai_fallback=true"
+        elif action == "close":
             data = build_monthly_report_data(db, company_id, year, month)
             close_monthly_report(db, report, company.name, data, selection)
             query_result = "closed=true"
@@ -203,6 +262,15 @@ async def update_report(
         f"/reports?company_id={quote(company_id, safe='')}&year={year}&month={month}&{query_result}"
     )
     return RedirectResponse(location, status_code=303)
+
+
+def _form_text(form_data, name: str, default: str = "") -> str:
+    value = form_data.get(name, default)
+    return value if isinstance(value, str) else default
+
+
+def _form_list(form_data, name: str) -> list[str]:
+    return [value for value in form_data.getlist(name) if isinstance(value, str)]
 
 
 def _dynamic_form_values(

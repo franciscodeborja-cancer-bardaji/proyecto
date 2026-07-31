@@ -2,13 +2,12 @@
 
 ## Alcance
 
-Esta guía describe una integración futura con la API de AiKit a partir del contrato
-OpenAPI `api-1.yaml` (versión 1.0.0). No implica que la integración esté implementada
-actualmente.
+Esta guía describe el contrato de la API de AiKit a partir del OpenAPI `api-1.yaml`
+(versión 1.0.0) y la integración implementada en el formulario de informes mensuales.
 
-La aplicación usaría IA **exclusivamente para redactar el resumen ejecutivo y las
-conclusiones de un informe mensual**. La recopilación, filtrado, agrupación y cálculo de
-métricas seguirían siendo deterministas y responsabilidad de la aplicación. La IA no se
+La aplicación usa IA **exclusivamente para redactar las conclusiones de un informe
+mensual**. El resumen ejecutivo, la recopilación, el filtrado, la agrupación y el cálculo
+de métricas siguen siendo deterministas y responsabilidad de la aplicación. La IA no se
 usaría para:
 
 - consultar Atera directamente;
@@ -88,10 +87,13 @@ El campo `model` es obligatorio y acepta estos formatos:
 Familias declaradas: `gpt`, `claude`, `gemini`, `deepseek` y `grok`. Niveles:
 `fast` (más rápido y económico) y `expert` (más capaz).
 
-Para el informe mensual se recomienda configurar el modelo, no fijarlo en el código. Un
-punto de partida razonable es `aikit/expert` para priorizar fidelidad de redacción. Si el
-coste o la latencia son más importantes, se puede evaluar `aikit/fast` con un conjunto de
-informes de prueba y criterios de aceptación. Si se envía un alias desconocido, el servidor
+Para el informe mensual el modelo se configura por entorno y no se fija en el código.
+Las pruebas controladas del 29 de julio de 2026 mostraron que `aikit/expert`, con límites
+de 350, 700 y 4.000 tokens, podía devolver fragmentos no utilizables pese a indicar
+`finish_reason: stop`. Con 8.000 tokens de salida dispone de más margen para el
+razonamiento interno y la respuesta final, por lo que es el valor operativo. El cliente
+rechaza además respuestas cuyo consumo queda a ocho tokens o menos del límite o que no
+terminan con puntuación de cierre. Si se envía un alias desconocido, el servidor
 puede degradar silenciosamente a `aikit/fast` y devolver la cabecera
 `X-AiKit-Model-Fallback: aikit/fast`; el cliente debe detectarla, registrarla sin datos
 sensibles y marcar el borrador para revisión.
@@ -115,9 +117,8 @@ sensibles y marcar el borrador para revisión.
 | `top_p` | number | Opcional, entre 0 y 1 |
 | `stop` | string o array de strings | Secuencias que detienen la generación |
 
-Para este caso se recomienda `stream: false`, una temperatura baja (por ejemplo, `0.2`) y
-un límite de salida definido. El ejemplo siguiente usa datos ficticios y ninguna clave
-real:
+La implementación usa `stream: false`, una temperatura baja y un límite de salida
+definido. El ejemplo siguiente usa datos ficticios y ninguna clave real:
 
 ```http
 POST /api/inference/chat/completions HTTP/1.1
@@ -129,25 +130,25 @@ Content-Type: application/json
   "model": "aikit/expert",
   "stream": false,
   "temperature": 0.2,
-  "max_tokens": 700,
+  "max_tokens": 8000,
   "messages": [
     {
       "role": "system",
-      "content": "Redacta únicamente el resumen y las conclusiones de un informe mensual de soporte TI. Usa solo los datos suministrados, no infieras causas ni inventes cifras. Devuelve JSON válido con las claves resumen y conclusiones."
+      "content": "Redacta únicamente las conclusiones de un informe mensual de soporte TI a partir de la lista exhaustiva de hechos permitidos. No añadas causas, resoluciones, actuaciones ni planes. Devuelve solo texto plano."
     },
     {
       "role": "user",
-      "content": "Periodo: 2026-06. Datos agregados: empresas=9; alertas_abiertas=14; críticas=1; altas=3; medias=7; bajas=3; equipos_afectados=8; parches_pendientes=26; reinicios_pendientes=4. Variación frente al mes anterior: alertas_abiertas=-12%; críticas=sin_cambio. Incidencias destacadas validadas: [ejemplo anonimizado]."
+      "content": "DATOS_AGREGADOS_DEL_INFORME={\"period\":{\"year\":2026,\"month\":6},\"alerts\":{\"by_severity\":{\"critical\":0,\"high\":1,\"medium\":1,\"low\":0}},\"allowed_facts\":[\"Hay alertas seleccionadas de rendimiento y almacenamiento.\",\"La cobertura de fotografías diarias es parcial.\"]}"
     }
   ]
 }
 ```
 
-Aunque el endpoint no declara un modo de salida JSON estructurado, el prompt puede pedir
-JSON. La aplicación debe tratar `choices[0].message.content` como texto no confiable:
-extraerlo, intentar validarlo contra un esquema propio con dos strings (`resumen` y
-`conclusiones`) y rechazar cualquier contenido adicional o malformado. No se debe ejecutar
-como código ni renderizar como HTML sin escape.
+El endpoint no declara un modo de salida estructurado. Las pruebas mostraron que, al
+pedir JSON, podía envolverlo en una cerca Markdown; por ello la integración solicita
+texto plano y trata `choices[0].message.content` como contenido no confiable. Se valida
+su longitud, formato y consistencia mínima antes de guardarlo. No se ejecuta como código
+ni se renderiza como HTML sin escape.
 
 ## Formato de las respuestas
 
@@ -166,7 +167,7 @@ Con `stream: false`, una respuesta `200` tiene formato compatible con OpenAI:
       "index": 0,
       "message": {
         "role": "assistant",
-        "content": "{\"resumen\":\"Texto de ejemplo.\",\"conclusiones\":\"Texto de ejemplo.\"}"
+        "content": "Conclusiones de ejemplo basadas únicamente en los hechos agregados."
       },
       "finish_reason": "stop"
     }
@@ -204,8 +205,10 @@ la validación y los reintentos.
   presupuesto explícito, el contrato indica un valor seguro por defecto de 5.000 céntimos
   (50 EUR) al mes.
 - El contrato no especifica límites máximos de contexto, de `max_tokens`, de tamaño de la
-  petición ni precios por modelo. No deben asumirse valores: habrá que confirmarlos en el
-  servicio antes de producción y limitar localmente el tamaño del contexto.
+  petición ni precios por modelo. Tampoco ofrece un parámetro para fijar los tokens de
+  entrada: el servicio acepta el contexto y reporta después `prompt_tokens`. La
+  integración fija el límite de salida mediante `max_tokens` y minimiza localmente el
+  contexto.
 
 El proceso mensual debería realizar una sola petición por informe cuando sea posible. Los
 reintentos cuentan como peticiones y pueden tener coste.
@@ -236,82 +239,75 @@ Los errores del endpoint de inferencia usan esta envoltura:
 
 Los tipos de error declarados son `invalid_request_error`, `authentication_error`,
 `not_found`, `rate_limit_error` y `server_error`. También deben manejarse timeouts,
-problemas de red, JSON inválido, `choices` vacío, contenido que no cumpla el esquema,
+problemas de red, cuerpo JSON inválido, `choices` vacío, contenido que no cumpla el contrato,
 `finish_reason: length` y el fallback de modelo.
 
 Propuesta de resiliencia: timeout configurable, máximo de 2 reintentos solo ante errores
 transitorios (`429 rate_limit_exceeded`, `5xx` y red), respeto estricto de `Retry-After`,
 backoff exponencial con jitter y ausencia de reintentos para errores permanentes. Si falla
-la IA, el informe base debe seguir generándose con resumen y conclusiones marcados como
-pendientes de redacción manual; nunca se deben inventar textos de sustitución.
+la IA, el informe base debe seguir generándose y las conclusiones quedan pendientes de
+redacción manual; nunca se deben inventar textos de sustitución.
 
 ## Variables de entorno necesarias
 
-Estas variables serían necesarias al implementar la integración. **Todavía no forman
-parte de `app/config.py` ni de `.env.example`; esta sección define la configuración
-propuesta, no el estado actual del código.**
+Estas variables forman parte de `app/config.py` y se cargan desde el `.env` local o desde
+el gestor de secretos del entorno.
 
 ```dotenv
 # No usar una clave real en documentación ni control de versiones.
 AIKIT_API_KEY=<configurar-en-el-entorno-seguro>
 AIKIT_BASE_URL=https://cms.aikit.es
 AIKIT_MODEL=aikit/expert
-AIKIT_TIMEOUT_SECONDS=30
-AIKIT_MAX_TOKENS=700
+AIKIT_TIMEOUT_SECONDS=90
+AIKIT_MAX_TOKENS=8000
 AIKIT_TEMPERATURE=0.2
 AIKIT_MAX_RETRIES=2
 ```
 
 | Variable | Obligatoria | Finalidad |
 |---|---|---|
-| `AIKIT_API_KEY` | Sí | Secreto Bearer con scope mínimo `inference` |
-| `AIKIT_BASE_URL` | Sí, con valor por defecto | Permite separar entornos sin dispersar URLs |
-| `AIKIT_MODEL` | Sí, con valor por defecto | Alias o familia/nivel elegidos |
-| `AIKIT_TIMEOUT_SECONDS` | Sí, con valor por defecto | Timeout total de la petición |
-| `AIKIT_MAX_TOKENS` | Sí, con valor por defecto | Límite local de longitud de la salida |
-| `AIKIT_TEMPERATURE` | Sí, con valor por defecto | Baja variabilidad en una tarea factual |
-| `AIKIT_MAX_RETRIES` | Sí, con valor por defecto | Reintentos transitorios acotados |
+| `AIKIT_API_KEY` | Solo para usar IA | Secreto Bearer con scope mínimo `inference`; el resto del informe funciona sin él |
+| `AIKIT_BASE_URL` | No, tiene valor por defecto | Permite separar entornos sin dispersar URLs |
+| `AIKIT_MODEL` | No, tiene valor por defecto | Alias o familia/nivel elegidos |
+| `AIKIT_TIMEOUT_SECONDS` | No, tiene valor por defecto | Timeout total de la petición |
+| `AIKIT_MAX_TOKENS` | No, tiene valor por defecto | Límite local de longitud de la salida |
+| `AIKIT_TEMPERATURE` | No, tiene valor por defecto | Baja variabilidad en una tarea factual |
+| `AIKIT_MAX_RETRIES` | No, tiene valor por defecto | Reintentos transitorios acotados |
 
 No se necesita una variable para endpoints de historial, sitios o administración de claves,
 porque no deben consumirse desde la aplicación. El `.env` debe permanecer ignorado por
 Git y los logs deben ocultar la cabecera `Authorization`.
 
-## Flujo propuesto para el informe mensual
+## Flujo implementado para el informe mensual
 
-1. Sincronizar y validar los datos de Atera antes de cerrar el periodo. Si están obsoletos
-   o la última sincronización falló, no solicitar la redacción.
-2. Calcular en código todas las métricas del periodo y su comparación con el mes anterior:
-   empresas, alertas por severidad, equipos afectados, parches, reinicios, tendencias y
-   hechos destacados previamente validados.
-3. Aplicar minimización de datos. Enviar cifras agregadas y etiquetas anonimizadas; excluir
-   API keys, usuarios, IP, nombres de equipos, texto libre sensible y cualquier dato que no
-   sea necesario para redactar.
-4. Construir un prompt versionado que ordene usar solo los hechos suministrados, distinguir
-   dato de interpretación, no atribuir causas no demostradas y devolver únicamente
-   `resumen` y `conclusiones`.
-5. Hacer una única petición no streaming a `POST /api/inference/chat/completions`.
-6. Validar estado HTTP, ausencia de fallback inesperado, `finish_reason`, estructura de la
-   respuesta y JSON interno. Comprobar además que las cifras mencionadas estén presentes en
-   los datos de entrada.
-7. Insertar los dos textos como **borrador** en sus secciones del informe. El resto del
-   documento se genera con plantillas y datos deterministas.
-8. Exigir revisión y aprobación humana antes de distribuir el informe. Conservar solo la
-   trazabilidad mínima: periodo, versión del prompt, modelo efectivo, `id`, uso de tokens,
-   resultado de validación y aprobación; no guardar la clave ni el prompt con datos
-   sensibles.
+1. El técnico selecciona los elementos del informe y pulsa **Generar conclusiones con IA**.
+2. La aplicación guarda primero el borrador y calcula en código los agregados seleccionados.
+3. Se excluyen empresa, nombres e identificadores de equipos, usuarios, IP y texto libre.
+4. Se construye una lista exhaustiva de hechos permitidos y un prompt versionado que
+   prohíbe añadir causas, resoluciones, actuaciones o planes futuros.
+5. Se hace una única petición no streaming a
+   `POST /api/inference/chat/completions`.
+6. Se validan el estado HTTP, el fallback, `finish_reason`, la estructura, la longitud,
+   el formato de texto plano, cifras inesperadas, cuantificadores y varias expresiones
+   indicativas de interpretaciones no sustentadas.
+7. Si la salida es válida, se guarda como **borrador editable**. Nunca se sobrescribe un
+   texto existente; para regenerar hay que vaciar el campo.
+8. Si la API falla o la salida no supera la validación, el resto del borrador permanece
+   guardado y las conclusiones quedan pendientes de redacción manual.
+9. El técnico revisa y aprueba el texto antes de cerrar y distribuir el informe.
 
-### Contrato de salida interno recomendado
+Durante los pasos 5 y 6, la interfaz muestra un estado accesible de procesamiento,
+marca el formulario como ocupado y bloquea sus botones de envío para impedir peticiones
+duplicadas. Si la validación falla, el aviso posterior muestra el motivo seguro concreto
+y confirma que el borrador se ha conservado.
 
-```json
-{
-  "resumen": "Síntesis factual del estado del mes y de sus cambios relevantes.",
-  "conclusiones": "Conclusiones prudentes y acciones sugeridas basadas solo en los datos."
-}
-```
+### Contrato de salida interno
 
-Ambos valores deben ser strings no vacíos y tener límites locales de longitud. No se
-admiten campos adicionales. Las recomendaciones deben formularse para revisión humana y
-no como acciones ya ejecutadas.
+La salida utilizada es texto plano en español, sin título, listas, Markdown, JSON ni
+HTML. Debe contener entre 40 y 180 palabras y no superar 2.500 caracteres. Se eligió
+texto plano porque las pruebas reales mostraron que el endpoint podía envolver el JSON
+solicitado en una cerca Markdown. Las recomendaciones se formulan para revisión humana y
+nunca como acciones ya ejecutadas.
 
 ## Controles de seguridad y calidad
 
@@ -332,3 +328,34 @@ no como acciones ya ejecutadas.
 - Pruebas previas: evaluar casos normales, datos vacíos, cambios bruscos, truncamiento,
   respuestas malformadas y afirmaciones no sustentadas antes de activar el uso real.
 
+### Windows 10
+
+Cuando hay equipos Windows 10 seleccionados, el contexto incluye hechos editoriales
+obligatorios: el soporte general de Windows 10 Home/Pro y 22H2 terminó el 14 de octubre
+de 2025, pero las ediciones LTSC siguen calendarios propios y los equipos inscritos en
+ESU pueden continuar recibiendo actualizaciones de seguridad. La conclusión exige
+verificar edición y cobertura en vez de declarar que todos los Windows 10 están fuera de
+soporte. Fuentes: [ciclo de vida de Windows 10 Home y Pro](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-home-and-pro),
+[Windows 10 Enterprise LTSC 2021](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-ltsc-2021)
+y [programa ESU](https://learn.microsoft.com/en-us/windows/whats-new/extended-security-updates).
+
+## Mantenimiento y pruebas
+
+El cliente, la minimización, el prompt y la validación viven en
+`app/services/aikit_conclusions.py`; la acción HTTP se coordina desde
+`app/routes/reports.py`. Los límites configurables pertenecen a `app/config.py`
+y deben mantenerse sincronizados con `.env.example` y
+[CONFIGURACION.md](CONFIGURACION.md).
+
+Ejecuta las pruebas específicas sin una API real:
+
+```powershell
+uv run python -m unittest tests.test_aikit_conclusions
+```
+
+Estas pruebas cubren anonimización, aceptación/rechazo de respuestas, cercanía
+al límite de tokens, hechos de Windows 10, errores de presupuesto, conservación
+del borrador y ausencia de sobrescritura. Si cambia el prompt incrementa
+`PROMPT_VERSION`, añade casos de regresión y vuelve a revisar manualmente una
+muestra representativa antes de activar el cambio. No introduzcas pruebas que
+envíen información operativa o consuman presupuesto de producción.

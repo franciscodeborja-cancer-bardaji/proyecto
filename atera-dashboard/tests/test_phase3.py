@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
 from app.config import Settings
-from app.db import Base
+from app.db import Base, get_db
 from app.main import app
 from app.models import (
     AlertModel,
@@ -707,6 +707,151 @@ class Phase3Tests(unittest.TestCase):
         self.assertEqual(rows[0]["reboot_date"], "2026-07-15")
         self.assertEqual(rows[0]["observations"], "Avisado")
         self.assertEqual(rows[1]["status"], "Programado")
+
+    def test_manual_reboots_accept_literal_atera_column_copy(self) -> None:
+        rows = parse_manual_reboots(
+            "SRVERP\n\nSRVBACKUP\n\nSRVHV\n\nRAQUEL\n\n"
+            "Jun 4, 2026 7:17:18 PM\n"
+            "administrador (jun. 5, 2026 8:35:08 )\n"
+            "En línea\nServidor\n0\n0\n0\n"
+            "Microsoft Windows Server 2025 Standard x64\n5\n\n"
+            "Jun 3, 2026 1:46:27 PM\n"
+            "Administrador (jun. 3, 2026 5:29:09 )\n"
+            "En línea\nServidor\n0\n0\n0\n"
+            "Microsoft Windows Server 2025 Standard x64\n3\n\n"
+            "Jun 4, 2026 9:50:35 PM\n"
+            "Administrador (jun. 5, 2026 8:33:50 )\n"
+            "En línea\nServidor\n0\n0\n0\n"
+            "Microsoft Windows Server 2025 Standard x64\n3\n\n"
+            "Jul 20, 2026 10:39:26 AM\n"
+            "Raquel (jul. 20, 2026 10:41:52 )\n"
+            "En línea\nPC\n0\n0\n0\nMicrosoft Windows 11 Pro x64"
+        )
+
+        self.assertEqual(
+            [(row["device_name"], row["reboot_date"]) for row in rows],
+            [
+                ("SRVERP", "2026-06-04"),
+                ("SRVBACKUP", "2026-06-03"),
+                ("SRVHV", "2026-06-04"),
+                ("RAQUEL", "2026-07-20"),
+            ],
+        )
+        self.assertTrue(all(row["source"] == "atera" for row in rows))
+        self.assertTrue(all(row["status"] == "Pendiente de reinicio" for row in rows))
+        self.assertTrue(
+            all(row["observations"] == "Último reinicio indicado por Atera" for row in rows)
+        )
+
+    def test_manual_reboots_accept_atera_row_by_row_copy_and_deduplicate(self) -> None:
+        rows = parse_manual_reboots(
+            "Nombre del agente\n"
+            "PC-01\nJun 4, 2026 7:17:18 PM\nEn línea\nPC\n0\n"
+            "PC-02\n5 jun. 2026 08:00:00\nEn línea\nPC\n0\n"
+            "PC-01\n06/06/2026 09:00\nEn línea\nPC\n0"
+        )
+
+        self.assertEqual(
+            [(row["device_name"], row["reboot_date"]) for row in rows],
+            [("PC-01", "2026-06-04"), ("PC-02", "2026-06-05")],
+        )
+
+    def test_atera_reboot_rows_round_trip_through_normalized_text(self) -> None:
+        imported = parse_manual_reboots("PC-01\nJun 4, 2026 7:17:18 PM\nEn línea\nPC")
+        normalized = ReportSelection(manual_reboots=imported).manual_reboots_text
+        reparsed = parse_manual_reboots(normalized)
+
+        self.assertEqual(reparsed, imported)
+
+    def test_atera_last_reboot_can_predate_report_month(self) -> None:
+        company = CompanyModel(id="atera-reboot-company", name="Empresa Atera")
+        selection = ReportSelection(
+            manual_reboots=parse_manual_reboots(
+                "SRVERP\nJun 4, 2026 7:17:18 PM\nEn línea\nServidor"
+            )
+        )
+        data = MonthlyReportData(
+            year=2026,
+            month=7,
+            period_label="Julio de 2026",
+        )
+        with self.Session() as db:
+            db.add(company)
+            db.commit()
+            report = save_monthly_report(
+                db,
+                company.id,
+                2026,
+                7,
+                prepared_by="Técnico",
+                visits="",
+                observations="",
+                conclusions="",
+                selection=selection,
+            )
+            close_monthly_report(db, report, company.name, data, selection)
+            frozen = get_frozen_report_data(db, report)
+
+        self.assertEqual(frozen["reboot_devices"][0]["reboot_date"], "2026-06-04")
+
+    def test_large_report_form_can_be_saved_and_closed(self) -> None:
+        route_tmp = tempfile.TemporaryDirectory()
+        database_path = Path(route_tmp.name) / "large-report.db"
+        route_engine = create_engine(
+            f"sqlite:///{database_path.as_posix()}",
+            connect_args={"check_same_thread": False},
+        )
+        Base.metadata.create_all(route_engine)
+        route_session = sessionmaker(bind=route_engine)
+        company_id = "large-report-company"
+        with route_session() as db:
+            db.add(CompanyModel(id=company_id, name="Empresa grande"))
+            db.commit()
+
+        def override_get_db():
+            with route_session() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            payload = {
+                f"applied_patch_date__candidate-{index}": ""
+                for index in range(1_100)
+            }
+            payload["prepared_by"] = "Técnico"
+
+            client = TestClient(app)
+            try:
+                payload["action"] = "save"
+                saved = client.post(
+                    "/reports/large-report-company/2026/7",
+                    data=payload,
+                    follow_redirects=False,
+                )
+                payload["action"] = "close"
+                closed = client.post(
+                    "/reports/large-report-company/2026/7",
+                    data=payload,
+                    follow_redirects=False,
+                )
+            finally:
+                client.close()
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+
+        self.assertEqual(saved.status_code, 303)
+        self.assertIn("saved=true", saved.headers["location"])
+        self.assertEqual(closed.status_code, 303)
+        self.assertIn("closed=true", closed.headers["location"])
+        with route_session() as db:
+            report = db.scalar(
+                select(MonthlyReportModel).where(
+                    MonthlyReportModel.company_id == company_id
+                )
+            )
+        self.assertEqual(report.status, "closed")
+        route_engine.dispose()
+        route_tmp.cleanup()
 
     def test_closing_monthly_report_freezes_selection_and_blocks_edits(self) -> None:
         company = CompanyModel(id="closed-company", name="Empresa cerrada")

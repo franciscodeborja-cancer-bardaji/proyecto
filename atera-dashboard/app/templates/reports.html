@@ -87,9 +87,10 @@
           <p class="report-summary">Críticas: {{ report_data.alerts_by_severity.critical }} · Altas: {{ report_data.alerts_by_severity.high }} · Medias: {{ report_data.alerts_by_severity.medium }} · Bajas: {{ report_data.alerts_by_severity.low }}</p>
           <div class="report-list">
             {% for alert in report_data.alerts %}
+              {% set alert_occurrences = alert.occurrences|default(1, true) %}
               <div class="selectable-report-item report-item-with-controls">
                 {% if not is_closed %}<input class="form-check-input" type="checkbox" name="selected_alert_ids" value="{{ alert.id }}" {% if alert.id in selection.alert_ids %}checked{% endif %}>{% endif %}
-                <span><strong>{{ alert.device_name }}</strong><small>{{ alert.problem or alert.title }} · {{ alert.created_at|format_datetime }}{% if alert.occurrences > 1 %} · {{ alert.occurrences }} eventos agrupados{% endif %}</small></span>
+                <span><strong>{{ alert.device_name }}</strong><small>{{ alert.problem|default(alert.title, true) }} · {{ alert.created_at|format_datetime }}{% if alert_occurrences > 1 %} · {{ alert_occurrences }} eventos agrupados{% endif %}</small></span>
                 {% if not is_closed %}
                   <select class="form-select form-select-sm report-inline-select" name="alert_classification__{{ alert.id }}" aria-label="Clasificación de {{ alert.device_name }}">
                     <option value="problem" {% if selection.alert_classifications.get(alert.id, 'problem') == 'problem' %}selected{% endif %}>Problema</option>
@@ -163,18 +164,19 @@
         <section class="report-section">
           <div class="report-section-heading"><h3>Reinicios pendientes</h3>{% if not is_closed %}<span>Confirmación técnica</span>{% endif %}</div>
           <div class="report-list">
-            {% set displayed_reboots = report_data.reboot_devices if is_closed else report_data.reboot_devices + report_data.external_reboots %}
+            {% set displayed_reboots = report_data.reboot_devices if is_closed else report_data.reboot_devices + report_data.external_reboots + selection.manual_reboots %}
             {% for device in displayed_reboots %}
               <label class="selectable-report-item">
-                {% if not is_closed and device.source != 'powershell' %}<input class="form-check-input" type="checkbox" name="selected_reboot_device_ids" value="{{ device.device_id }}" {% if device.device_id in selection.reboot_device_ids %}checked{% endif %}>{% endif %}
-                <span><strong>{{ device.device_name }}</strong><small>{% if device.source in ['manual', 'powershell'] %}{{ device.reboot_date or 'Sin fecha' }} · {{ device.status }}{% if device.observations %} · {{ device.observations }}{% endif %}{% else %}Reinicio pendiente detectado en el periodo.{% endif %}</small></span>
+                {% if not is_closed and device.source not in ['manual', 'powershell', 'atera'] %}<input class="form-check-input" type="checkbox" name="selected_reboot_device_ids" value="{{ device.device_id }}" {% if device.device_id in selection.reboot_device_ids %}checked{% endif %}>{% endif %}
+                <span><strong>{{ device.device_name }}</strong><small>{% if device.source in ['manual', 'powershell', 'atera'] %}{{ device.reboot_date or 'Sin fecha' }} · {{ device.status }}{% if device.observations %} · {{ device.observations }}{% endif %}{% else %}Reinicio pendiente detectado en el periodo.{% endif %}</small></span>
               </label>
             {% else %}<p class="empty-state">Atera no facilita este dato para los equipos de esta empresa.</p>{% endfor %}
           </div>
           {% if not is_closed %}
-            <label class="form-label mt-3" for="manual_reboots_text">Reinicios confirmados por el técnico</label>
-            <p class="report-summary">Una fila por equipo: EQUIPO | FECHA | ESTADO | OBSERVACIONES. La fecha admite AAAA-MM-DD o DD/MM/AAAA.</p>
-            <textarea class="form-control report-structured-text" id="manual_reboots_text" name="manual_reboots_text" rows="6" placeholder="PC-01 | 2026-07-15 | Pendiente de reinicio | Confirmado durante la revisión">{{ selection.manual_reboots_text }}</textarea>
+            <label class="form-label mt-3" for="manual_reboots_text">Equipos pendientes de reinicio copiados de Atera</label>
+            <p class="report-summary">Pega el bloque completo tal como lo copia Atera. Al guardar se asociará a cada equipo la fecha de su último reinicio y se descartarán usuarios, estados de conexión, contadores y sistema operativo.</p>
+            <textarea class="form-control report-structured-text" id="manual_reboots_text" name="manual_reboots_text" rows="12" wrap="off" spellcheck="false" placeholder="Pega aquí el listado completo de Atera…">{{ selection.manual_reboots_text }}</textarea>
+            <p class="report-field-help">También puedes escribir una fila por equipo con el formato <code>EQUIPO | ÚLTIMO REINICIO | ESTADO | OBSERVACIONES</code>. La fecha admite AAAA-MM-DD o DD/MM/AAAA.</p>
           {% endif %}
         </section>
 
@@ -216,10 +218,16 @@
           <div class="mb-3">
             <label class="form-label" for="conclusions">Conclusiones</label>
             <textarea class="form-control" id="conclusions" name="conclusions" rows="5">{{ report.conclusions if report else '' }}</textarea>
+            <p class="report-field-help">AIKIT recibe solo datos agregados del informe, sin nombres de empresa ni de equipos. El resultado es un borrador: revísalo antes de cerrar.</p>
           </div>
           <div class="report-save-actions">
+            <button class="btn btn-primary" type="submit" name="action" value="generate_conclusions" data-ai-generate>Generar conclusiones con IA</button>
             <button class="btn btn-outline-primary" type="submit" name="action" value="save">Guardar borrador</button>
             <button class="btn btn-danger" type="submit" name="action" value="close" onclick="return confirm('Esta versión quedará bloqueada hasta que decidas reabrirla. ¿Continuar?')">Cerrar versión y habilitar Word</button>
+          </div>
+          <div class="ai-processing-status" data-ai-processing-status role="status" aria-live="polite" hidden>
+            <span class="ai-processing-spinner" aria-hidden="true"></span>
+            <span><strong>AIKIT está procesando las conclusiones…</strong><small>El modelo experto puede tardar alrededor de un minuto. No cierres esta página.</small></span>
           </div>
         {% endif %}
       </section>

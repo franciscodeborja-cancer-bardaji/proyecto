@@ -1,62 +1,72 @@
-# Arquitectura del Sistema
+# Arquitectura
 
-Este documento describe la arquitectura de alto nivel de **Atera Dashboard MVP**, diseñado para ser mantenible, ligero y sin dependencias externas pesadas más allá de SQLite.
+## Propósito y límites
 
-## Visión General
+Atera Dashboard es una aplicación web interna renderizada en servidor. Consulta Atera, normaliza una parte de sus datos, conserva un histórico local, calcula prioridades y genera exportaciones e informes mensuales. No escribe en Atera, no gestiona tickets y no tiene autenticación propia.
 
-El proyecto es una aplicación web renderizada en el lado del servidor (SSR) construida con **FastAPI**.
-Su objetivo es extraer datos de la API de Atera, almacenarlos localmente en SQLite para formar un histórico básico, calcular métricas (scores) de prioridad y mostrar un panel de control a los técnicos de ciberseguridad y soporte.
+El proceso normal es una única instancia de Uvicorn en Windows, escuchando en `127.0.0.1`, con SQLite en disco. FastAPI gestiona HTTP, Jinja2 el HTML, SQLAlchemy la persistencia, HTTPX las integraciones y `python-docx` los informes.
 
-No utiliza un framework frontend (React/Vue/Angular), sino que confía en **Jinja2** para la renderización de HTML y en estilos básicos o librerías ligeras en el lado del cliente.
+## Estructura
 
-## Componentes Principales
+```text
+atera-dashboard/
+├── app/
+│   ├── main.py              # aplicación, lifespan, plantillas y routers
+│   ├── config.py            # contrato de variables de entorno
+│   ├── db.py                # engine, sesiones e inicialización de tablas
+│   ├── schemas.py           # objetos Pydantic entre capas
+│   ├── models/              # tablas SQLAlchemy
+│   ├── routes/              # controladores HTTP delgados
+│   ├── services/            # integraciones y reglas de negocio
+│   ├── templates/           # vistas Jinja2
+│   └── static/              # CSS y JavaScript progresivo
+├── scripts/                 # sincronización, copia y tareas de Windows
+├── tests/                   # unittest de regresión e integración local
+├── docs/                    # documentación de mantenimiento
+├── instalar.bat             # preparación reproducible en Windows
+├── iniciar.bat              # arranque operativo local
+├── pyproject.toml           # dependencias directas
+└── uv.lock                  # resolución exacta de dependencias
+```
 
-La aplicación se divide en las siguientes capas lógicas:
+Las rutas coordinan petición, sesión y respuesta; las reglas reutilizables deben residir en `services`. Los schemas separan la forma de datos consumida por la UI de las filas ORM y de los diccionarios externos de Atera.
 
-1.  **Capa de Presentación (Rutas y UI)**:
-    *   Ubicada en `app/routes/` y `app/templates/`.
-    *   Maneja las peticiones HTTP, delega la obtención de datos a la capa de servicios y renderiza las plantillas Jinja2.
-2.  **Capa de Lógica de Negocio (Servicios)**:
-    *   Ubicada en `app/services/`.
-    *   Contiene la lógica core: sincronización con Atera (`sync_service.py`), comunicación HTTP con la API externa (`atera_client.py`), cálculo de urgencias (`scoring.py`), y agrupación de alertas (`alert_grouping.py`).
-3.  **Capa de Acceso a Datos (Modelos y Base de Datos)**:
-    *   Ubicada en `app/models/` y `app/db.py`.
-    *   Utiliza **SQLAlchemy** (ORM) para interactuar con una base de datos **SQLite** local.
-4.  **Capa de Provisión de Datos (Data Provider)**:
-    *   Implementa un patrón de abstracción (`data_provider.py`) que permite a la aplicación funcionar en dos modos:
-        *   **Datos Reales**: Desde SQLite (previamente sincronizados desde la API de Atera).
-        *   **Mock Data**: Datos falsos generados en memoria (`mock_data.py`) usados como *fallback* o para desarrollo local cuando no hay conexión a Atera o la base de datos está vacía y no se puede sincronizar.
+## Arranque
 
-## Flujo de Datos Principal (Sincronización)
+`uvicorn app.main:app` importa la aplicación. Durante el lifespan, `init_db()` importa todos los modelos y ejecuta `Base.metadata.create_all()`. Esto crea tablas ausentes, pero no es un sistema de migraciones. Los routers, los estáticos y los filtros de fecha/estado se registran en `app/main.py`.
 
-El flujo más crítico es la sincronización de datos, que se lanza bajo demanda (botón "Sincronizar ahora"):
+## Flujo de sincronización
 
-1.  El usuario solicita una sincronización en la UI.
-2.  La ruta de FastAPI llama a `SyncService.run_full_sync()`.
-3.  `SyncService` utiliza `AteraClient` para hacer peticiones paginadas a la API de Atera (obteniendo clientes, agentes/equipos y alertas).
-4.  Los datos crudos de Atera son procesados y transformados en instancias de modelos de SQLAlchemy.
-5.  Se realiza un guardado (commit) masivo en la base de datos SQLite. Se crea un registro de "Sync Run" para llevar un histórico de las sincronizaciones.
+1. `POST /sync`, `python -m app.cli sync` o la tarea de Windows llama a `sync_current_data()`.
+2. `data_provider.py` elige mock o construye `AteraClient`. Con datos reales consulta clientes, agentes, parches por equipo y alertas abiertas y resueltas dentro de la ventana configurada.
+3. Los diccionarios externos se normalizan a schemas Pydantic. Las consultas de parches tienen concurrencia limitada y caché corta; un fallo parcial no debe hacer desaparecer parches anteriores.
+4. `sync_service.py` crea un `SyncRunModel`, hace upsert de empresas, equipos y alertas, registra una fotografía diaria y reconcilia el ciclo de vida de parches.
+5. Solo una respuesta real correcta puede resolver alertas que ya no aparecen. El fallback mock nunca sobrescribe ese estado real.
+6. La transacción confirma los cambios y el registro de sincronización queda disponible para UI y CSV.
 
-## Flujo de Consulta (Dashboard)
+El cliente Atera y su contrato solo deben modificarse tras contrastar el portal oficial indicado en `AGENTS.md`.
 
-1.  El usuario accede a `/`.
-2.  El enrutador consulta al `DataProvider` (que decide si sacar de DB o Mock).
-3.  Se obtienen los datos de la última sincronización válida (empresas, equipos, alertas).
-4.  Los datos pasan por funciones de transformación (como `dashboard_data.py` y `scoring.py`) para calcular pendientes y agrupar visualmente las alertas.
-5.  FastAPI inyecta los datos preparados en la plantilla de Jinja2 `dashboard.html`.
+## Flujo de lectura
 
-## Dependencias y Herramientas
+`runtime_data.get_dashboard_or_provider()` consulta primero SQLite. Si existe una fotografía almacenada, la UI usa esa versión incluso si `USE_MOCK_DATA=true`. Si la base está vacía, `data_provider` devuelve mock cuando está habilitado; con mock deshabilitado intenta Atera y, ante clave ausente o error, devuelve un fallback simulado con advertencia. Ese fallback sirve para mantener visible la UI, no se persiste como evidencia.
 
-*   **FastAPI / Uvicorn**: Framework web y servidor ASGI.
-*   **SQLAlchemy**: Mapeo objeto-relacional (ORM) para interactuar con la base de datos.
-*   **Pydantic / Pydantic Settings**: Validación de esquemas y gestión de la configuración (variables de entorno).
-*   **HTTPX**: Cliente HTTP asíncrono/síncrono utilizado para consultar la API de Atera.
-*   **Jinja2**: Motor de plantillas HTML.
-*   **uv**: Herramienta ultrarrápida de gestión de paquetes y entornos virtuales de Python.
+`dashboard_data.py` transforma filas ORM en schemas, oculta `Machine Status Unknown`, recalcula agregados y entrega la colección a rutas y exportaciones. `alert_grouping.py` y `scoring.py` son funciones deterministas reutilizadas por la presentación.
 
-## Decisiones de Diseño Clave (Para futuros mantenedores)
+## Flujo de informes
 
-*   **Por qué SQLite**: Al ser un MVP para una herramienta interna sin requisitos de alta concurrencia o escritura simultánea, SQLite proporciona una configuración cero y portabilidad inmediata. Está contemplado migrar a PostgreSQL en fases futuras si el uso crece.
-*   **Sincronización Bajo Demanda**: No hay tareas en background (como Celery o CRON). La sincronización es intencionalmente bloqueante o disparada manualmente. En un futuro se podría añadir un programador (scheduler).
-*   **Sin JavaScript Complejo**: La UI se genera en el servidor para evitar la complejidad de manejar estados en el cliente, manteniendo el MVP rápido de desarrollar y fácil de mantener para desarrolladores backend.
-*   **Fallback Mock**: Garantiza que el equipo pueda probar la UI y desarrollar nuevas vistas sin depender de la cuota de la API de Atera o de tener configurada una clave válida de Atera localmente.
+1. `GET /reports` construye los candidatos del mes desde alertas, fotografías, parches y reinicios.
+2. El técnico selecciona y clasifica filas; `POST /reports/{empresa}/{año}/{mes}` guarda campos manuales y `selection_json`.
+3. La acción de AIKIT calcula un contexto agregado, llama a la API y guarda únicamente una conclusión validada como borrador. El flujo funciona sin IA.
+4. Al cerrar, `_freeze_data()` persiste una instantánea en `frozen_data_json`. Las sincronizaciones posteriores no alteran esa versión.
+5. La descarga genera un `.docx` desde la plantilla y los datos congelados. Reabrir vuelve a borrador y permite cerrar una versión nueva.
+
+## Integraciones y fronteras de confianza
+
+- Atera y AIKIT son servicios externos no confiables: hay que validar estado, estructura, límites y contenido antes de persistir o mostrar.
+- `POST /internal/reboots` acepta localhost sin token. Para un origen remoto exige el token compartido y una empresa existente; el transporte seguro queda a cargo del despliegue.
+- Jinja2 escapa HTML por defecto. La salida de AIKIT se trata como texto, nunca como HTML o código.
+- SQLite, `.env`, copias e informes contienen información sensible y no se versionan.
+
+## Decisiones y deuda técnica
+
+SQLite, SSR y JavaScript pequeño reducen operación y dependencias para un equipo reducido. El coste es una concurrencia limitada, ausencia de migraciones, autenticación y despliegue multiinstancia. Antes de exponer la aplicación o aumentar usuarios hay que diseñar autenticación/autorización, HTTPS, migraciones, PostgreSQL, observabilidad persistente y una estrategia de trabajos en segundo plano.

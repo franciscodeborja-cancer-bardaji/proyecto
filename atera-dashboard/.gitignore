@@ -1,4 +1,6 @@
 .venv/
+.uv-bootstrap/
+.uv-cache/
 .env
 __pycache__/
 *.py[cod]
